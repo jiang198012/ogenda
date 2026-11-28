@@ -117,6 +117,15 @@ The first sync creates one Markdown file per month, e.g. `Agenda/2026-07.md`. Yo
 
 After entering your Apple ID and app-specific password in settings, click the **search button** next to the calendar field to list your writable calendars and check the ones to sync (multi-select) and choose a default calendar — no need to copy the private calendar URL.
 
+### Calendar-to-category mapping
+
+Each checked calendar row has a **category** text box (defaults to the calendar's name; duplicates across calendars are refused) and a **color** picker (defaults to the iCloud calendar's color).
+
+- Events show the category and color of the calendar they live in, unless the event has its own category.
+- In the event form, calendar categories appear as colored chips. Pick another calendar's category and save, and the next sync moves the event to that calendar (WebDAV MOVE), leaving exactly one copy on the server.
+- New events go to the calendar mapped to their category; the default calendar only receives new events whose category maps to no calendar.
+- Events with participants (organizer or attendees) are not moved: their calendar chips are locked with a hint in the form, and sync shows a notice. Change the calendar of such events in Apple Calendar.
+
 ## What's New
 
 **Latest: v1.3.0**
