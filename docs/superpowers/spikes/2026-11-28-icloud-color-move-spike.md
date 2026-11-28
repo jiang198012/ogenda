@@ -3,7 +3,7 @@
 ## 结论
 
 - **普通事件用 `MOVE` 换日历：可行**，做 Task 8，跳过 Task 9。
-- **带参与者的事件：没测成**，`MOVE_POLICY.attendeeMoveAllowed` 保持 `false`。Ogenda 不移动这类事件，用户需要在 Apple 日历里换日历。
+- **带参与者的事件：没测成**（测试邮箱和账号的 Apple ID 是同一个，实际是邀请自己，见下文），`MOVE_POLICY.attendeeMoveAllowed` 保持 `false`。Ogenda 不移动这类事件，用户需要在 Apple 日历里换日历。
 - **`calendar-color` 格式**是 `#RRGGBBAA`（大写），`normalizeCalendarColor` 现有测试已覆盖，不用加测试。
 
 ## 环境
@@ -33,7 +33,7 @@
    principal 的 `calendar-user-address-set` 是 `/<DSID>/principal/`、`/aM…/principal/`、`urn:uuid:<DSID>`、`mailto:<icloud-user>`。这个探针事件已删除（204）；删的时候已没有外部受邀人。
 2. **Apple 日历 App**：用户在 Probe A 里新建了一个全天事件，两次添加受邀人 `<test-mailbox>` 并点了"发送"。测试邮箱都没收到邀请，App 里也看不到受邀人。服务器上这个事件始终没有 `ORGANIZER`/`ATTENDEE` 行，`SEQUENCE:0`，etag 一直是 `"mx0b4bos"`，也就是说加受邀人的修改从没传到服务器。
 
-原因没有查明。用户决定不再继续。
+**原因（真机验收时发现）**：`<test-mailbox>` 正是这个 iCloud 账号的 Apple ID。两次都是邀请自己：iCloud 把这个 ATTENDEE 并进了组织者（`ROLE=CHAIR`），日历 App 则根本不保存自己邀请自己。所以上面两次失败都不能说明 iCloud 会丢掉外部受邀人；用真正的外部邮箱做的参与者测试**从未执行**。用户决定不再继续，`attendeeMoveAllowed` 保持 `false`。以后如果要放开，需要用一个不属于这个账号的邮箱重做 Step 4。
 
 ## 对实现的影响
 
