@@ -4,6 +4,7 @@ import { MonthlyStore, SyncSummary } from "../store/monthly-store";
 import { CalDavHttpError } from "../connectors/caldav/caldav-connector";
 import { SyncedCalendar } from "../settings/settings";
 import { planSync } from "./plan";
+import { MOVE_POLICY, MovePolicy } from "./move-policy";
 import { calendarOf } from "./calendar-scope";
 import { createCalendarFor } from "./placement";
 import { calendarDisplayName, fetchAllCalendars } from "./multi-fetch";
@@ -15,12 +16,17 @@ export interface CalDavSource {
   fetch(calendarUrl: string): Promise<AgendaEvent[]>;
   putEvent(url: string, ics: string, ifMatch?: string): Promise<{ status: number; etag?: string; text?: string }>;
   deleteEvent(url: string, ifMatch: string): Promise<{ status: number }>;
+  moveEvent(url: string, destination: string, ifMatch: string): Promise<{ status: number; etag?: string }>;
 }
 
 export interface BidirectionalSummary {
   pulled: number;
   pushed: number;
   created: number;
+  /** Events moved to another calendar with MOVE this round. */
+  moved: number;
+  /** Participant events whose target_calendar was ignored because moving them is not allowed. */
+  moveBlocked: number;
   adopted: number;
   /** No-href local events left for future rounds because this round hit the create cap. */
   createBacklog: number;
@@ -59,6 +65,8 @@ export interface SyncOptions {
   retry503Delays?: number[];
   /** Persist accumulated local changes to disk every N staged events. Default 10. */
   flushEvery?: number;
+  /** Which events may change calendar. Default MOVE_POLICY. */
+  movePolicy?: MovePolicy;
   /** Injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -130,7 +138,7 @@ export async function syncBidirectional(
     // a temporarily failed calendar may hold any "missing" uid: judge no server deletions this round
     // (a missing calendar has no events, so it doesn't block the judgement)
     judgeDeletions: failed.length === 0,
-  });
+  }, opts.movePolicy ?? MOVE_POLICY);
 
   // Adopted events already carry the SERVER event's baseHash from planSync — never re-hash them.
   const toApply: AgendaEvent[] = plan.applyServer.map(withBaseHash);
@@ -173,6 +181,8 @@ export async function syncBidirectional(
 
   let pushed = 0;
   let created = 0;
+  let moved = 0;
+  const pushFailed = new Set<string>();
 
   for (const ev of plan.pushUpdate) {
     // planSync only puts events with hasHref === true into pushUpdate, so href is always set here.
@@ -184,8 +194,10 @@ export async function syncBidirectional(
         pushed++;
         await flushIfDue();
       } else if (res.status === 412) {
+        pushFailed.add(ev.uid);
         notify(t("sync.pushSkipped", { title: ev.title }));
       } else {
+        pushFailed.add(ev.uid);
         notify(t("sync.pushFailed", { title: ev.title, status: res.status }));
         console.error(`[ogenda] pushUpdate failed for ${ev.uid} (${ev.title}): HTTP ${res.status}`, {
           url: ev.href,
@@ -195,10 +207,44 @@ export async function syncBidirectional(
       }
     } catch (e) {
       // one bad event must never abort the round — the rest still apply and persist
+      pushFailed.add(ev.uid);
       notify(t("sync.pushFailedNet", { title: ev.title, msg: errMsg(e) }));
       console.error(`[ogenda] pushUpdate threw for ${ev.uid} (${ev.title})`, e);
     }
   }
+
+  // Moves run after the edit pushes so a combined edit + calendar change lands its content
+  // first and moves with the fresh etag. One attempt only; a failure leaves target_calendar for next round.
+  for (const m of plan.move) {
+    if (pushFailed.has(m.event.uid)) continue;
+    const latest = [...toApply].reverse().find((e) => e.uid === m.event.uid) ?? m.event;
+    const ifMatch = latest.etag ?? m.etag;
+    const destination = m.toCalendar.replace(/\/?$/, "/") + m.fromHref.slice(m.fromHref.lastIndexOf("/") + 1);
+    await pace();
+    try {
+      const res = await source.moveEvent(m.fromHref, destination, ifMatch);
+      if (isOk(res.status)) {
+        toApply.push(withBaseHash({ ...latest, href: destination, etag: res.etag ?? ifMatch, targetCalendar: undefined }));
+        moved++;
+        await flushIfDue();
+      } else if (res.status === 412) {
+        notify(t("sync.moveSkipped", { title: m.event.title }));
+      } else {
+        notify(t("sync.moveFailed", { title: m.event.title, status: res.status }));
+        console.error(`[ogenda] move failed for ${m.event.uid} (${m.event.title}): HTTP ${res.status}`, {
+          url: m.fromHref,
+          destination,
+        });
+      }
+    } catch (e) {
+      notify(t("sync.moveFailedNet", { title: m.event.title, msg: errMsg(e) }));
+      console.error(`[ogenda] move threw for ${m.event.uid} (${m.event.title})`, e);
+    }
+  }
+  if (plan.blockedMoves.length) {
+    notify(t("sync.moveBlocked", { titles: plan.blockedMoves.map((e) => e.title).join("、") }));
+  }
+  if (moved > 0) notify(t("sync.moved", { count: moved }));
 
   // While a calendar is failing we can't confirm a no-href uid isn't already on the server
   // (adoption needs that), so creating now could duplicate it: leave every create for next round.
@@ -312,6 +358,8 @@ export async function syncBidirectional(
     pulled: plan.applyServer.length,
     pushed,
     created,
+    moved,
+    moveBlocked: plan.blockedMoves.length,
     adopted: plan.adopt.length,
     createBacklog,
     conflicts: plan.conflicts.length,

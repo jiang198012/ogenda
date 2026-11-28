@@ -36,6 +36,7 @@ describe("multi-collection CalDAV fixture end to end", () => {
       fetch: (calendarUrl) => new CalDavConnector({ user: "fixture", pass: "not-a-secret", calendarUrl, label: "fixture" }).fetch(),
       putEvent: (url, ics, ifMatch) => writer.putEvent(url, ics, ifMatch),
       deleteEvent: (url, ifMatch) => writer.deleteEvent(url, ifMatch),
+      moveEvent: (url, destination, ifMatch) => writer.moveEvent(url, destination, ifMatch),
     };
     const target = {
       calendars: [
@@ -83,5 +84,28 @@ describe("multi-collection CalDAV fixture end to end", () => {
     expect(fixture.requests.filter((r) => r.method === "PUT")).toHaveLength(0);
     expect(await fs.read(FILE)).not.toContain("server_deleted");
     expect(fixture.events.has("/work/w.ics")).toBe(true);
+  });
+
+  it("moves an event to another collection with MOVE", async () => {
+    const { fs, run } = setup();
+    await run();
+    const before = /- etag:: (.+)/.exec((await fs.read(FILE))!)![1];
+    await fs.write(FILE, (await fs.read(FILE))!.replace("- uid:: fixture-1@ogenda", `- uid:: fixture-1@ogenda\n- target_calendar:: ${fixture.workCalendarUrl}`));
+    fixture.requests.length = 0;
+    await run();
+
+    expect(fixture.events.has("/work/fixture.ics")).toBe(true);
+    expect(fixture.events.has("/home/fixture.ics")).toBe(false);
+    const note = (await fs.read(FILE))!;
+    expect(note).toMatch(/- href:: .*\/work\/fixture\.ics/);
+    expect(note).not.toContain("target_calendar::");
+    const move = fixture.requests.find((r) => r.method === "MOVE")!;
+    expect(move.headers["destination"]).toBe(`${fixture.workCalendarUrl}fixture.ics`);
+    expect(move.headers["overwrite"]).toBe("F");
+    const after = /- etag:: (.+)/.exec(note)![1];
+    expect(after).toBe(fixture.events.get("/work/fixture.ics")!.etag);
+    expect(after).not.toBe(before);
+    const methods = fixture.requests.map((r) => `${r.method} ${r.path}`);
+    expect(methods.indexOf("GET /work/fixture.ics")).toBeGreaterThan(methods.indexOf("MOVE /home/fixture.ics"));
   });
 });

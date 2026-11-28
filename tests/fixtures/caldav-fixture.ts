@@ -21,6 +21,8 @@ export interface CalDavFixture {
   workCalendarUrl: string;
   icsUrl: string;
   reportStatus: Map<string, number>;
+  /** Forced status for GET on an event path. */
+  getStatus: Map<string, number>;
   events: Map<string, FixtureEvent>;
   requests: FixtureRequest[];
   start(): Promise<void>;
@@ -60,6 +62,7 @@ export function createCalDavFixture(): CalDavFixture {
   const events = new Map<string, FixtureEvent>();
   const requests: FixtureRequest[] = [];
   const reportStatus = new Map<string, number>();
+  const getStatus = new Map<string, number>();
   const collections = ["/home/", "/work/"];
   const collectionOf = (path: string): string | undefined => collections.find((c) => path.startsWith(c));
   const seed = defaultEvents();
@@ -69,6 +72,7 @@ export function createCalDavFixture(): CalDavFixture {
     for (const event of seed) events.set(event.path, { ...event });
     requests.length = 0;
     reportStatus.clear();
+    getStatus.clear();
     etagCounter = 1;
   };
 
@@ -100,6 +104,28 @@ export function createCalDavFixture(): CalDavFixture {
       const event = [...events.values()][0];
       if (!event) return write(res, 404, "not found", { "Content-Type": "text/plain" });
       write(res, 200, event.ics, { "Content-Type": "text/calendar; charset=utf-8" });
+      return;
+    }
+
+    if (req.method === "GET" && collectionOf(path)) {
+      const forced = getStatus.get(path);
+      if (forced !== undefined) return write(res, forced, "forced status", { "Content-Type": "text/plain" });
+      const event = events.get(path);
+      if (!event) return write(res, 404, "not found", { "Content-Type": "text/plain" });
+      write(res, 200, event.ics, { "Content-Type": "text/calendar; charset=utf-8", ETag: event.etag });
+      return;
+    }
+
+    if (req.method === "MOVE" && collectionOf(path)) {
+      const existing = events.get(path);
+      if (!existing) return write(res, 404, "not found", { "Content-Type": "text/plain" });
+      if (String(req.headers["if-match"] ?? "") !== existing.etag) return write(res, 412, "etag conflict", { "Content-Type": "text/plain" });
+      const destination = new URL(String(req.headers["destination"] ?? ""), "http://127.0.0.1").pathname;
+      if (!collectionOf(destination)) return write(res, 404, "no such collection", { "Content-Type": "text/plain" });
+      if (events.has(destination)) return write(res, 412, "destination exists", { "Content-Type": "text/plain" });
+      events.delete(path);
+      events.set(destination, { ...existing, path: destination, etag: `"e${++etagCounter}"` });
+      write(res, 201);
       return;
     }
 
@@ -136,6 +162,7 @@ export function createCalDavFixture(): CalDavFixture {
     events,
     requests,
     reportStatus,
+    getStatus,
     start: () => new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => {
       port = (server.address() as { port: number }).port;
       resolve();

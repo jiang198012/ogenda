@@ -53,6 +53,14 @@ describe("local CalDAV fixture", () => {
     expect(fixture.events.has("/home/new.ics")).toBe(false);
   });
 
+  it("still reports a successful MOVE when the follow-up etag GET fails", async () => {
+    const writer = new CalDavWriter({ user: "fixture", pass: "not-a-secret" });
+    fixture.getStatus.set("/work/fixture.ics", 500);
+    const res = await writer.moveEvent(`${fixture.baseUrl}/home/fixture.ics`, `${fixture.workCalendarUrl}fixture.ics`, '"e1"');
+    expect(res).toEqual({ status: 201 });
+    expect(fixture.events.has("/work/fixture.ics")).toBe(true);
+  });
+
   it("rejects with CalDavHttpError 404 for a calendar that does not exist", async () => {
     const connector = new CalDavConnector({ user: "fixture", pass: "not-a-secret", calendarUrl: `${fixture.baseUrl}/gone/`, label: "fixture" });
     await expect(connector.fetch()).rejects.toMatchObject({ status: 404, message: "CalDAV query failed: HTTP 404" });

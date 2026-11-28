@@ -259,6 +259,7 @@ export default class OgendaPlugin extends Plugin {
         retry(() => new CalDavConnector({ user: r.user, pass: r.pass, calendarUrl, label: r.provider }).fetch()),
       putEvent: (url, ics, ifMatch) => writer.putEvent(url, ics, ifMatch),
       deleteEvent: (url, ifMatch) => writer.deleteEvent(url, ifMatch),
+      moveEvent: (url, destination, ifMatch) => writer.moveEvent(url, destination, ifMatch),
     };
     this.syncStatus = "syncing";
     this.refreshOpenPanels();

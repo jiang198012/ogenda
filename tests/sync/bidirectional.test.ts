@@ -31,6 +31,12 @@ interface PutCall {
   ifMatch?: string;
 }
 
+interface MoveCall {
+  url: string;
+  destination: string;
+  ifMatch: string;
+}
+
 interface DeleteCall {
   url: string;
   ifMatch: string;
@@ -53,6 +59,7 @@ function fakeSource(
       deleteCalls.push({ url, ifMatch });
       return deleteStatus;
     },
+    moveEvent: async () => ({ status: 201 }),
   };
 }
 
@@ -316,6 +323,7 @@ describe("syncBidirectional", () => {
         return { status: 201, etag: '"c1"' };
       },
       deleteEvent: async () => ({ status: 204 }),
+      moveEvent: async () => ({ status: 201 }),
     };
     const msgs: string[] = [];
     const summary = await syncBidirectional(source, CAL_URL, store, (m) => msgs.push(m), {
@@ -370,6 +378,7 @@ describe("syncBidirectional", () => {
       fetch: async () => [],
       putEvent: async () => (++attempts === 1 ? { status: 503 } : { status: 201, etag: '"c1"' }),
       deleteEvent: async () => ({ status: 204 }),
+      moveEvent: async () => ({ status: 201 }),
     };
     const sleeps: number[] = [];
     const summary = await syncBidirectional(source, CAL_URL, store, () => {}, {
@@ -506,7 +515,13 @@ describe("syncBidirectional across calendars", () => {
   const HOME = { url: "https://cal.example/home/", name: "家" };
   const WORK = { url: "https://cal.example/work/", name: "工作" };
   const TWO = { calendars: [HOME, WORK], defaultUrl: HOME.url };
-  const multiSource = (byUrl: Record<string, AgendaEvent[] | Error>, calls: PutCall[] = []): CalDavSource => ({
+  const multiSource = (
+    byUrl: Record<string, AgendaEvent[] | Error>,
+    calls: PutCall[] = [],
+    moves: MoveCall[] = [],
+    moveStatus: { status: number; etag?: string } | Error = { status: 201, etag: '"m1"' },
+    putStatus: { status: number; etag?: string } = { status: 201, etag: '"n1"' },
+  ): CalDavSource => ({
     fetch: async (url) => {
       const v = byUrl[url];
       if (v instanceof Error) throw v;
@@ -514,9 +529,14 @@ describe("syncBidirectional across calendars", () => {
     },
     putEvent: async (url, ics, ifMatch) => {
       calls.push({ url, ics, ifMatch });
-      return { status: 201, etag: '"n1"' };
+      return putStatus;
     },
     deleteEvent: async () => ({ status: 204 }),
+    moveEvent: async (url, destination, ifMatch) => {
+      moves.push({ url, destination, ifMatch });
+      if (moveStatus instanceof Error) throw moveStatus;
+      return moveStatus;
+    },
   });
   const homeEv = mkSynced({ uid: "h@x", title: "家里的事", href: `${HOME.url}h.ics` });
   const workEv = mkSynced({ uid: "w@x", title: "工作的事", href: `${WORK.url}w.ics` });
@@ -772,5 +792,103 @@ describe("syncBidirectional across calendars", () => {
 
     expect(msgs.filter((m) => m.includes("重复"))).toHaveLength(1);
     expect(summary.duplicates).toBe(1);
+  });
+  const HEALTH = { url: "https://cal.example/health/", name: "健康", category: "Health" };
+  const THREE = { calendars: [HOME, WORK, HEALTH], defaultUrl: HOME.url };
+  const allow = { ...fast, movePolicy: { attendeeMoveAllowed: true } };
+  const deny = { ...fast, movePolicy: { attendeeMoveAllowed: false } };
+  const addTarget = async (fs: InMemoryFileStore, url: string) =>
+    fs.write(p, (await fs.read(p))!.replace("- uid:: w@x", `- uid:: w@x\n- target_calendar:: ${url}`));
+  const byUrl = (w = workEv) => ({ [HOME.url]: [homeEv], [WORK.url]: [w], [HEALTH.url]: [] });
+
+  async function moveRound(
+    opts: { moveStatus?: { status: number; etag?: string } | Error; putStatus?: { status: number; etag?: string }; edit?: boolean; policy?: typeof allow } = {},
+  ) {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource(byUrl()), THREE, store, () => {}, allow);
+    await addTarget(fs, HEALTH.url);
+    if (opts.edit) await fs.write(p, (await fs.read(p))!.replace(/工作的事/g, "改过的工作"));
+    const moves: MoveCall[] = [];
+    const calls: PutCall[] = [];
+    const msgs: string[] = [];
+    const summary = await syncBidirectional(
+      multiSource(byUrl(), calls, moves, opts.moveStatus, opts.putStatus),
+      THREE,
+      store,
+      (m) => msgs.push(m),
+      opts.policy ?? allow,
+    );
+    return { fs, moves, calls, msgs, summary };
+  }
+
+  it("moves an event with MOVE and clears target_calendar", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource(byUrl()), THREE, store, () => {}, allow);
+    await addTarget(fs, HEALTH.url);
+    const moves: MoveCall[] = [];
+    const msgs: string[] = [];
+    const summary = await syncBidirectional(multiSource(byUrl(), [], moves), THREE, store, (m) => msgs.push(m), allow);
+    expect(moves).toEqual([{ url: `${WORK.url}w.ics`, destination: `${HEALTH.url}w.ics`, ifMatch: '"e1"' }]);
+    const note = (await fs.read(p))!;
+    expect(note).toContain(`- href:: ${HEALTH.url}w.ics`);
+    expect(note).toContain('- etag:: "m1"');
+    expect(note).not.toContain("target_calendar::");
+    expect(summary.moved).toBe(1);
+    expect(msgs.some((m) => m.includes("1") && m.includes("移到新日历"))).toBe(true);
+    expect(JSON.parse((await fs.read("Agenda/.ogenda-sync-state.json"))!).tracked["w@x"].href).toBe(`${HEALTH.url}w.ics`);
+  });
+
+  it("uses the pre-move etag when MOVE returns none", async () => {
+    const { fs, summary } = await moveRound({ moveStatus: { status: 201 } });
+    expect(summary.moved).toBe(1);
+    expect((await fs.read(p))!).toContain('- etag:: "e1"');
+  });
+
+  it("keeps target_calendar when MOVE fails", async () => {
+    const cases: [{ status: number } | Error, string][] = [
+      [{ status: 412 }, "未移动"],
+      [{ status: 500 }, "移动失败"],
+      [new Error("network down"), "network down"],
+    ];
+    for (const [moveStatus, text] of cases) {
+      const { fs, msgs, summary } = await moveRound({ moveStatus });
+      const note = (await fs.read(p))!;
+      expect(note).toContain(`target_calendar:: ${HEALTH.url}`);
+      expect(note).toContain(`- href:: ${WORK.url}w.ics`);
+      expect(msgs.some((m) => m.includes(text))).toBe(true);
+      expect(summary.moved).toBe(0);
+    }
+  });
+
+  it("pushes the edit before moving and moves with the new etag", async () => {
+    const { fs, moves, calls } = await moveRound({ edit: true, putStatus: { status: 204, etag: '"e2"' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${WORK.url}w.ics`);
+    expect(moves).toEqual([{ url: `${WORK.url}w.ics`, destination: `${HEALTH.url}w.ics`, ifMatch: '"e2"' }]);
+    const note = (await fs.read(p))!;
+    expect(note).toContain("改过的工作");
+    expect(note).toContain(`- href:: ${HEALTH.url}w.ics`);
+  });
+
+  it("does not move when the edit push failed", async () => {
+    const { fs, moves } = await moveRound({ edit: true, putStatus: { status: 412 } });
+    expect(moves).toEqual([]);
+    expect((await fs.read(p))!).toContain("target_calendar::");
+  });
+
+  it("notifies once per round about participant events it will not move", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const withGuest = mkSynced({ uid: "w@x", title: "工作的事", href: `${WORK.url}w.ics`, attendees: ["a@x"] });
+    await syncBidirectional(multiSource(byUrl(withGuest)), THREE, store, () => {}, deny);
+    await addTarget(fs, HEALTH.url);
+    const moves: MoveCall[] = [];
+    const msgs: string[] = [];
+    const summary = await syncBidirectional(multiSource(byUrl(withGuest), [], moves), THREE, store, (m) => msgs.push(m), deny);
+    expect(moves).toEqual([]);
+    expect(msgs.filter((m) => m.includes("工作的事") && m.includes("参与者"))).toHaveLength(1);
+    expect(summary.moveBlocked).toBe(1);
   });
 });

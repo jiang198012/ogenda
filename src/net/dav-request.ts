@@ -20,6 +20,8 @@ export async function davRequest(opts: {
   depth?: string;
   contentType?: string;
   ifMatch?: string;
+  destination?: string;
+  overwrite?: "T" | "F";
 }): Promise<DavResponse> {
   const headers: Record<string, string> = {
     Authorization: "Basic " + btoa(`${opts.user}:${opts.pass}`),
@@ -27,6 +29,8 @@ export async function davRequest(opts: {
   if (opts.depth) headers["Depth"] = opts.depth;
   if (opts.contentType) headers["Content-Type"] = opts.contentType;
   if (opts.ifMatch) headers["If-Match"] = opts.ifMatch;
+  if (opts.destination) headers["Destination"] = opts.destination;
+  if (opts.overwrite) headers["Overwrite"] = opts.overwrite;
   const res = await withTimeout(
     requestUrl({
       url: opts.url,
