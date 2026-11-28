@@ -43,6 +43,39 @@ const ATTENDEE = process.env.OGENDA_PROBE_ATTENDEE;
 const AUTH = "Basic " + Buffer.from(`${USER}:${PASS}`).toString("base64");
 const XML_CT = "application/xml; charset=utf-8";
 
+// --- pre-network validation (exit 3 before any request is sent) ---
+const dir = (u) => (u.endsWith("/") ? u : u + "/");
+function calKey(u) {
+  const x = new URL(u);
+  return x.origin + dir(x.pathname);
+}
+function refuse(msg) {
+  console.error("Refusing to run: " + msg);
+  process.exit(3);
+}
+if (CAL_A && CAL_B && calKey(CAL_A) === calKey(CAL_B)) {
+  refuse("OGENDA_PROBE_CAL_A and OGENDA_PROBE_CAL_B are the same calendar.");
+}
+/** Resolve a user-supplied href; it must be an ogenda-probe-* resource inside calendar A or B. */
+function probeHref(href) {
+  let u;
+  try {
+    u = new URL(href, CAL_A);
+  } catch {
+    return refuse("href is not a valid URL.");
+  }
+  const inCal = [CAL_A, CAL_B].some((c) => {
+    const k = new URL(c);
+    return u.origin === k.origin && u.pathname.startsWith(dir(k.pathname));
+  });
+  const last = u.pathname.split("/").pop();
+  if (!inCal || !/^ogenda-probe-/.test(last)) {
+    refuse("href must be an ogenda-probe-* resource inside OGENDA_PROBE_CAL_A or OGENDA_PROBE_CAL_B.");
+  }
+  return u.toString();
+}
+const HREF = args.length >= 1 && (cmd === "attendee-move" || cmd === "attendee-cleanup") ? probeHref(args[0]) : null;
+
 function sanitize(s) {
   return String(s).split(PASS).join("***").split(AUTH).join("***");
 }
@@ -140,7 +173,6 @@ async function guardCalendars() {
 }
 
 // --- probe events ---
-const dir = (u) => (u.endsWith("/") ? u : u + "/");
 function icsDate(offsetDays, hour) {
   const d = new Date(Date.now() + offsetDays * 86400000);
   const p = (n) => String(n).padStart(2, "0");
@@ -189,9 +221,6 @@ async function moveTo(srcUrl, etag, destCalUrl) {
   if (etag) headers["If-Match"] = etag;
   const r = await dav("MOVE", srcUrl, { headers });
   return { dest, ...r };
-}
-function abs(href) {
-  return new URL(href, CAL_A).toString();
 }
 
 // --- subcommands ---
@@ -251,12 +280,12 @@ async function attendeeCreate() {
 
 async function attendeeMove() {
   await guardCalendars();
-  const [href, etag] = args;
-  const src = abs(href);
-  const mv = await moveTo(src, etag, CAL_B);
+  const etag = args[1];
+  const mv = await moveTo(HREF, etag, CAL_B);
   console.log(`\nMOVE status ${mv.status}, ETag: ${mv.etag ?? "(none)"}, destination: ${mv.dest}`);
   const dst = await dav("GET", mv.dest);
-  const lines = dst.text.split(/\r?\n/).filter((l) => /^(ORGANIZER|ATTENDEE)/i.test(l));
+  const lines = dst.text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter((l) => /^(ORGANIZER|ATTENDEE)/i.test(l));
+  console.log(`\nFor attendee-cleanup use:\n  href: ${mv.dest}\n  etag: ${dst.etag ?? "(none)"}`);
   console.log(`target GET ${dst.status}; participant lines:\n  ` + (lines.join("\n  ") || "(none)"));
 }
 
@@ -265,8 +294,7 @@ async function attendeeCleanup() {
   console.warn(
     "WARNING: deleting an event with attendees may send a cancellation email to the attendee. That email does NOT count toward the spike result."
   );
-  const [href, etag] = args;
-  await del(abs(href), etag);
+  await del(HREF, args[1]);
 }
 
 const run = { colors, "move-plain": movePlain, "put-dup": putDup, "attendee-create": attendeeCreate, "attendee-move": attendeeMove, "attendee-cleanup": attendeeCleanup };
