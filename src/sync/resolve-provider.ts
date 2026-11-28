@@ -1,9 +1,9 @@
-import { OgendaSettings } from "../settings/settings";
+import { OgendaSettings, SyncedCalendar } from "../settings/settings";
 
 export type SyncResolution =
   | { provider: "none" }
   | { provider: "incomplete"; which: "icloud" | "caldav" | "ics" }
-  | { provider: "icloud" | "caldav"; user: string; pass: string; calUrl: string }
+  | { provider: "icloud" | "caldav"; user: string; pass: string; calendars: SyncedCalendar[]; defaultUrl: string }
   | { provider: "ics"; url: string };
 
 type SyncSettings = Pick<
@@ -12,6 +12,8 @@ type SyncSettings = Pick<
   | "icloudUser"
   | "icloudAppPassword"
   | "icloudCalUrl"
+  | "icloudCalendars"
+  | "icloudDefaultCalendarUrl"
   | "caldavUrl"
   | "caldavUser"
   | "caldavPass"
@@ -21,13 +23,19 @@ type SyncSettings = Pick<
 export function resolveSyncProvider(s: SyncSettings): SyncResolution {
   switch (s.syncProvider) {
     case "icloud":
-      if (s.icloudUser && s.icloudAppPassword && s.icloudCalUrl) {
-        return { provider: "icloud", user: s.icloudUser, pass: s.icloudAppPassword, calUrl: s.icloudCalUrl };
+      if (s.icloudUser && s.icloudAppPassword && s.icloudCalendars.length > 0 && s.icloudDefaultCalendarUrl) {
+        return {
+          provider: "icloud",
+          user: s.icloudUser,
+          pass: s.icloudAppPassword,
+          calendars: s.icloudCalendars,
+          defaultUrl: s.icloudDefaultCalendarUrl,
+        };
       }
       return { provider: "incomplete", which: "icloud" };
     case "caldav":
       if (s.caldavUrl && s.caldavUser && s.caldavPass) {
-        return { provider: "caldav", user: s.caldavUser, pass: s.caldavPass, calUrl: s.caldavUrl };
+        return { provider: "caldav", user: s.caldavUser, pass: s.caldavPass, calendars: [{ url: s.caldavUrl, name: "" }], defaultUrl: s.caldavUrl };
       }
       return { provider: "incomplete", which: "caldav" };
     case "ics":

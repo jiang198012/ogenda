@@ -246,22 +246,19 @@ export default class OgendaPlugin extends Plugin {
       return;
     }
     // icloud | caldav → bidirectional
-    const connector = new CalDavConnector({ user: r.user, pass: r.pass, calendarUrl: r.calUrl, label: r.provider });
     const writer = new CalDavWriter({ user: r.user, pass: r.pass });
+    const onRetry = (attempt: number, delay: number) =>
+      new Notice(t("notice.syncRetry", { attempt, seconds: Math.ceil(delay / 1000) }), 10000);
     const source: CalDavSource = {
-      fetch: () => connector.fetch(),
+      fetch: (calendarUrl) =>
+        withRetry(() => new CalDavConnector({ user: r.user, pass: r.pass, calendarUrl, label: r.provider }).fetch(), { onRetry }),
       putEvent: (url, ics, ifMatch) => writer.putEvent(url, ics, ifMatch),
       deleteEvent: (url, ifMatch) => writer.deleteEvent(url, ifMatch),
     };
     this.syncStatus = "syncing";
     this.refreshOpenPanels();
     try {
-      await withRetry(
-        () => syncBidirectional(source, r.calUrl, this.store(), (m) => new Notice(m, 10000)),
-        {
-          onRetry: (attempt, delay) => new Notice(t("notice.syncRetry", { attempt, seconds: Math.ceil(delay / 1000) }), 10000),
-        },
-      );
+      await syncBidirectional(source, { calendars: r.calendars, defaultUrl: r.defaultUrl }, this.store(), (m) => new Notice(m, 10000));
       this.syncStatus = "success";
     } catch (e) {
       this.syncStatus = "error";

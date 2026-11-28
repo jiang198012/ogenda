@@ -4,6 +4,7 @@ import { resolveSyncProvider } from "../../src/sync/resolve-provider";
 const base = {
   syncProvider: "none" as const,
   icloudUser: "", icloudAppPassword: "", icloudCalUrl: "",
+  icloudCalendars: [] as { url: string; name: string }[], icloudDefaultCalendarUrl: "",
   caldavUrl: "", caldavUser: "", caldavPass: "", icsUrl: "",
 };
 
@@ -13,8 +14,8 @@ describe("resolveSyncProvider", () => {
   });
   it("icloud complete -> creds", () => {
     expect(
-      resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalUrl: "https://c" }),
-    ).toEqual({ provider: "icloud", user: "u", pass: "p", calUrl: "https://c" });
+      resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalendars: [{ url: "https://c", name: "" }], icloudDefaultCalendarUrl: "https://c" }),
+    ).toEqual({ provider: "icloud", user: "u", pass: "p", calendars: [{ url: "https://c", name: "" }], defaultUrl: "https://c" });
   });
   it("icloud missing url -> incomplete", () => {
     expect(resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p" })).toEqual({
@@ -22,10 +23,15 @@ describe("resolveSyncProvider", () => {
       which: "icloud",
     });
   });
+  it("icloud with no checked calendars -> incomplete", () => {
+    expect(
+      resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalUrl: "https://c", icloudCalendars: [] }),
+    ).toEqual({ provider: "incomplete", which: "icloud" });
+  });
   it("caldav complete -> creds", () => {
     expect(
       resolveSyncProvider({ ...base, syncProvider: "caldav", caldavUrl: "https://c", caldavUser: "u", caldavPass: "p" }),
-    ).toEqual({ provider: "caldav", user: "u", pass: "p", calUrl: "https://c" });
+    ).toEqual({ provider: "caldav", user: "u", pass: "p", calendars: [{ url: "https://c", name: "" }], defaultUrl: "https://c" });
   });
   it("caldav missing pass -> incomplete", () => {
     expect(resolveSyncProvider({ ...base, syncProvider: "caldav", caldavUrl: "https://c", caldavUser: "u" })).toEqual({

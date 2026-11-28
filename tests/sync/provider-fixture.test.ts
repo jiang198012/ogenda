@@ -13,11 +13,12 @@ describe("isolated provider matrix", () => {
     const base = {
       syncProvider: "none" as const,
       icloudUser: "", icloudAppPassword: "", icloudCalUrl: "",
+      icloudCalendars: [] as { url: string; name: string }[], icloudDefaultCalendarUrl: "",
       caldavUrl: "", caldavUser: "", caldavPass: "", icsUrl: "",
     };
     expect(resolveSyncProvider(base)).toEqual({ provider: "none" });
     expect(resolveSyncProvider({ ...base, syncProvider: "icloud" })).toEqual({ provider: "incomplete", which: "icloud" });
-    expect(resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalUrl: fixture.calendarUrl }).provider).toBe("icloud");
+    expect(resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalendars: [{ url: fixture.calendarUrl, name: "个人" }], icloudDefaultCalendarUrl: fixture.calendarUrl }).provider).toBe("icloud");
     expect(resolveSyncProvider({ ...base, syncProvider: "caldav", caldavUrl: fixture.calendarUrl, caldavUser: "u", caldavPass: "p" }).provider).toBe("caldav");
     expect(resolveSyncProvider({ ...base, syncProvider: "ics", icsUrl: fixture.icsUrl })).toEqual({ provider: "ics", url: fixture.icsUrl });
   });

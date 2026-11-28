@@ -18,7 +18,9 @@ export interface FixtureRequest {
 export interface CalDavFixture {
   baseUrl: string;
   calendarUrl: string;
+  workCalendarUrl: string;
   icsUrl: string;
+  reportStatus: Map<string, number>;
   events: Map<string, FixtureEvent>;
   requests: FixtureRequest[];
   start(): Promise<void>;
@@ -57,12 +59,16 @@ export function createCalDavFixture(): CalDavFixture {
   const server: Server = createServer();
   const events = new Map<string, FixtureEvent>();
   const requests: FixtureRequest[] = [];
+  const reportStatus = new Map<string, number>();
+  const collections = ["/home/", "/work/"];
+  const collectionOf = (path: string): string | undefined => collections.find((c) => path.startsWith(c));
   const seed = defaultEvents();
 
   const reset = (): void => {
     events.clear();
     for (const event of seed) events.set(event.path, { ...event });
     requests.length = 0;
+    reportStatus.clear();
     etagCounter = 1;
   };
 
@@ -82,8 +88,10 @@ export function createCalDavFixture(): CalDavFixture {
       return;
     }
 
-    if (req.method === "REPORT" && path === "/home/") {
-      const rows = [...events.values()].map((event) => `<response><href>${event.path}</href><propstat><prop><getetag>${event.etag}</getetag><calendar-data xmlns="urn:ietf:params:xml:ns:caldav"><![CDATA[${event.ics}]]></calendar-data></prop></propstat></response>`).join("");
+    if (req.method === "REPORT" && collections.includes(path)) {
+      const forced = reportStatus.get(path);
+      if (forced !== undefined) return write(res, forced, "forced status", { "Content-Type": "text/plain" });
+      const rows = [...events.values()].filter((event) => event.path.startsWith(path)).map((event) => `<response><href>${event.path}</href><propstat><prop><getetag>${event.etag}</getetag><calendar-data xmlns="urn:ietf:params:xml:ns:caldav"><![CDATA[${event.ics}]]></calendar-data></prop></propstat></response>`).join("");
       write(res, 207, `<?xml version="1.0"?><multistatus xmlns="DAV:">${rows}</multistatus>`);
       return;
     }
@@ -95,11 +103,11 @@ export function createCalDavFixture(): CalDavFixture {
       return;
     }
 
-    if (req.method === "PUT" && path.startsWith("/home/")) {
+    if (req.method === "PUT" && collectionOf(path)) {
       const existing = events.get(path);
       const ifMatch = String(req.headers["if-match"] ?? "");
       if (existing && ifMatch !== existing.etag) return write(res, 412, "etag conflict", { "Content-Type": "text/plain" });
-      const uid = /^UID:(.+)$/mi.exec(body)?.[1]?.trim() ?? decodeURIComponent(path.slice("/home/".length)).replace(/\.ics$/, "");
+      const uid = /^UID:(.+)$/mi.exec(body)?.[1]?.trim() ?? decodeURIComponent(path.slice(collectionOf(path)!.length)).replace(/\.ics$/, "");
       const title = /^SUMMARY:(.+)$/mi.exec(body)?.[1]?.trim() ?? uid;
       const event = { path, uid, title, ics: body, etag: `"e${++etagCounter}"` };
       events.set(path, event);
@@ -107,7 +115,7 @@ export function createCalDavFixture(): CalDavFixture {
       return;
     }
 
-    if (req.method === "DELETE" && path.startsWith("/home/")) {
+    if (req.method === "DELETE" && collectionOf(path)) {
       const existing = events.get(path);
       if (!existing) return write(res, 404, "not found", { "Content-Type": "text/plain" });
       if (String(req.headers["if-match"] ?? "") !== existing.etag) return write(res, 412, "etag conflict", { "Content-Type": "text/plain" });
@@ -123,9 +131,11 @@ export function createCalDavFixture(): CalDavFixture {
   return {
     get baseUrl() { return `http://127.0.0.1:${port}`; },
     get calendarUrl() { return `http://127.0.0.1:${port}/home/`; },
+    get workCalendarUrl() { return `http://127.0.0.1:${port}/work/`; },
     get icsUrl() { return `http://127.0.0.1:${port}/feed.ics`; },
     events,
     requests,
+    reportStatus,
     start: () => new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => {
       port = (server.address() as { port: number }).port;
       resolve();
