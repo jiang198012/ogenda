@@ -286,6 +286,17 @@ describe("planSync with a multi-calendar scope", () => {
     expect(plan.carryTracked).toEqual({});
   });
 
+  it("carries the entry of a locally deleted event when its calendar failed", () => {
+    const plan = planSync([], [], tracked, scope([WORK], false));
+    expect(plan.carryTracked).toEqual(tracked);
+    expect(plan.deleteRemote).toEqual([]);
+    expect(plan.markServerDeleted).toEqual([]);
+  });
+
+  it("drops nothing to carry when every calendar fetched and both sides are gone", () => {
+    expect(planSync([], [], tracked, scope([HOME, WORK])).carryTracked).toEqual({});
+  });
+
   it("still marks server-deleted when every calendar fetched and the uid is gone", () => {
     expect(planSync([], [mkLocal(inHome)], tracked, scope([HOME, WORK])).markServerDeleted).toHaveLength(1);
   });

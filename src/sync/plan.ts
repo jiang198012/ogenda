@@ -20,7 +20,10 @@ export interface SyncPlan {
   conflicts: SyncConflict[];
   deleteRemote: { uid: string; href: string; etag: string }[];
   markServerDeleted: AgendaEvent[];
-  /** Ledger entries to keep as-is this round: their calendar wasn't fetched, so we can't judge them. */
+  /**
+   * Ledger entries to keep as-is this round: the server copy is missing but we can't judge it
+   * (its calendar wasn't fetched, or another calendar failed), whether or not the local block still exists.
+   */
   carryTracked: Record<string, { href: string; etag: string }>;
 }
 
@@ -152,18 +155,20 @@ export function planSync(
     if (!l && s) {
       // local deletion: use the server's current href/etag, not the possibly-stale tracked value
       deleteRemote.push({ uid: trackedUid, href: s.href ?? "", etag: s.etag ?? "" });
-    } else if (l && !s) {
+    } else if (!s) {
       const cal = scope.calendarOf(tracked[trackedUid].href);
       if (cal === undefined) continue; // calendar no longer checked: drop the entry, don't mark
       if (scope.judgeDeletions && scope.fetched.has(cal)) {
         // server deletion: reconstruct the AgendaEvent from the local block so it can be flagged
-        markServerDeleted.push({ ...fieldsToEvent(l.fields), serverDeleted: true });
+        // (no local block either: both sides already gone, nothing to do)
+        if (l) markServerDeleted.push({ ...fieldsToEvent(l.fields), serverDeleted: true });
       } else {
         // calendar not fetched (or another one failed): absence proves nothing, keep the entry
+        // (also when the local block is gone, else the deletion is undone next round)
         carryTracked[trackedUid] = tracked[trackedUid];
       }
     }
-    // else: both sides already gone (no action), or both present (handled by the branches above)
+    // else: both present (handled by the branches above)
   }
 
   // A local deletion must not be undone by loop 2 re-applying the still-present server copy.
