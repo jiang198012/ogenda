@@ -27,6 +27,8 @@ import {
   joinReminderInputs,
 } from "../../src/agenda-panel/event-form-fields";
 import { setLanguage } from "../../src/i18n";
+import { categoryChips, initialCategory, lockedHrefFor, resolveCategoryField } from "../../src/agenda-panel/event-form-fields";
+import { categoryColorFor } from "../../src/agenda-panel/colors";
 
 const blankFields = (): RawFormFields => ({
   title: "", start: "", end: "", allDay: false,
@@ -433,5 +435,82 @@ describe("shouldSaveOnEnter", () => {
   });
   it("does not save while the save button is disabled", () => {
     expect(shouldSaveOnEnter("Enter", false, false, true)).toBe(false);
+  });
+});
+
+const WORK = { url: "https://h/work/", category: "工作", color: "#112233" };
+const HEALTH = { url: "https://h/health/", category: "Health" };
+const synced = (o: Partial<AgendaEvent> = {}): AgendaEvent => ({ uid: "u", title: "t", start: "2026-12-01T09:00:00", origin: "synced", href: "https://h/work/a.ics", ...o });
+
+describe("categoryChips", () => {
+  it("merges a preset into the calendar chip ignoring case and spaces", () => {
+    const chips = categoryChips(["工作 ", "个人"], [WORK, HEALTH], undefined);
+    expect(chips.map((c) => [c.value, c.calendarUrl, c.disabled])).toEqual([
+      ["工作", WORK.url, false], ["个人", undefined, false], ["Health", HEALTH.url, false],
+    ]);
+    expect(chips[0].color).toBe("#112233");
+    expect(chips[2].color).toBe(categoryColorFor("Health"));
+  });
+  it("disables other calendars' chips for a locked event", () => {
+    const chips = categoryChips(["个人"], [WORK, HEALTH], "https://h/work/a.ics");
+    expect(chips.map((c) => c.disabled)).toEqual([false, false, true]);
+  });
+});
+
+describe("initialCategory", () => {
+  it("shows the display category for an existing event and the default for a new one", () => {
+    expect(initialCategory(synced(), "个人", [WORK])).toBe("工作");
+    expect(initialCategory(synced({ href: "https://h/home/a.ics" }), "个人", [WORK])).toBe("");
+    expect(initialCategory(null, "个人", [WORK])).toBe("个人");
+  });
+});
+
+describe("lockedHrefFor", () => {
+  it("locks only synced events with participants when the policy forbids moving them", () => {
+    const ev = synced({ attendees: ["a@x"] });
+    expect(lockedHrefFor(ev, { attendeeMoveAllowed: false })).toBe(ev.href);
+    expect(lockedHrefFor(ev, { attendeeMoveAllowed: true })).toBeUndefined();
+    expect(lockedHrefFor(synced(), { attendeeMoveAllowed: false })).toBeUndefined();
+    expect(lockedHrefFor(synced({ attendees: ["a@x"], href: undefined }), { attendeeMoveAllowed: false })).toBeUndefined();
+    expect(lockedHrefFor(null, { attendeeMoveAllowed: false })).toBeUndefined();
+  });
+});
+
+describe("resolveCategoryField", () => {
+  const inWork = { category: undefined, targetCalendar: undefined, href: "https://h/work/a.ics" };
+  it("keeps an untouched category exactly as stored", () => {
+    expect(resolveCategoryField("工作", "工作", inWork, [WORK], undefined)).toEqual({ category: undefined, targetCalendar: undefined });
+    const ownInHome = { category: "工作", targetCalendar: undefined, href: "https://h/home/a.ics" };
+    expect(resolveCategoryField(" 工作", "工作", ownInHome, [WORK], undefined)).toEqual({ category: "工作", targetCalendar: undefined });
+  });
+  it("turns a picked calendar category into target_calendar and drops the own category", () => {
+    expect(resolveCategoryField("health", "家庭", { ...inWork, category: "家庭" }, [WORK, HEALTH], undefined))
+      .toEqual({ category: undefined, targetCalendar: HEALTH.url });
+  });
+  it("clears target_calendar when the picked calendar is the one the event is in", () => {
+    expect(resolveCategoryField("工作", "Health", { ...inWork, targetCalendar: HEALTH.url }, [WORK, HEALTH], undefined))
+      .toEqual({ category: undefined, targetCalendar: undefined });
+  });
+  it("writes any other category as the event's own and clears target_calendar", () => {
+    expect(resolveCategoryField("学习", "Health", { ...inWork, targetCalendar: HEALTH.url }, [WORK, HEALTH], undefined))
+      .toEqual({ category: "学习", targetCalendar: undefined });
+  });
+  it("sends a new event to the picked calendar", () => {
+    expect(resolveCategoryField("工作", "工作", null, [WORK], undefined)).toEqual({ category: undefined, targetCalendar: WORK.url });
+  });
+  it("never targets another calendar for a locked event", () => {
+    expect(resolveCategoryField("Health", "工作", inWork, [WORK, HEALTH], inWork.href)).toEqual({ category: "Health", targetCalendar: undefined });
+  });
+  it("behaves as 1.4.0 without mapped calendars", () => {
+    expect(resolveCategoryField("工作", "个人", null, [], undefined)).toEqual({ category: "工作", targetCalendar: undefined });
+    expect(resolveCategoryField(" ", "个人", null, [], undefined)).toEqual({ category: undefined, targetCalendar: undefined });
+  });
+});
+
+describe("buildEventFromFields with a category outcome", () => {
+  it("takes category and target_calendar from the outcome", () => {
+    const ev = buildEventFromFields({ ...baseFields(), category: "Health" }, synced({ category: "家庭" }), () => "new", { category: undefined, targetCalendar: HEALTH.url });
+    expect(ev.category).toBeUndefined();
+    expect(ev.targetCalendar).toBe(HEALTH.url);
   });
 });

@@ -1,6 +1,11 @@
 import { AgendaEvent, parseReminderMinutes } from "../core/event";
 import { getLanguage, t } from "../i18n";
 import { buildRrule, RrulePreset } from "./recurrence";
+import { CalendarCategory, calendarForCategory, sameCategory } from "../settings/calendars";
+import { calendarOf } from "../sync/calendar-scope";
+import { MovePolicy, hasParticipants } from "../sync/move-policy";
+import { displayCategory } from "./display-category";
+import { categoryColorFor } from "./colors";
 
 export interface RawFormFields {
   title: string;
@@ -277,12 +282,78 @@ function splitList(s: string): string[] | undefined {
   return parts.length ? parts : undefined;
 }
 
+export interface CategoryChip {
+  value: string;
+  color: string;
+  calendarUrl?: string;
+  disabled: boolean;
+}
+export interface CategoryOutcome { category: string | undefined; targetCalendar: string | undefined }
+
+/** 预设分类按顺序列出,与日历分类相同的预设换成该日历的按钮;再按日历顺序补上剩下的日历分类。 */
+export function categoryChips(predefined: string[], cals: CalendarCategory[], lockedHref: string | undefined): CategoryChip[] {
+  const used = new Set<string>();
+  const chips: CategoryChip[] = [];
+  const add = (value: string, cal?: CalendarCategory) => {
+    chips.push({
+      value,
+      color: cal?.color ?? categoryColorFor(value),
+      calendarUrl: cal?.url,
+      disabled: !!cal && !!lockedHref && calendarOf(lockedHref, [cal.url]) === undefined,
+    });
+  };
+  for (const p of predefined) {
+    const cal = calendarForCategory(p, cals);
+    if (!cal) add(p);
+    else if (!used.has(cal.url)) {
+      used.add(cal.url);
+      add(cal.category, cal);
+    }
+  }
+  for (const cal of cals) {
+    if (used.has(cal.url) || !cal.category.trim()) continue;
+    used.add(cal.url);
+    add(cal.category, cal);
+  }
+  return chips;
+}
+
+/** 已有事件:显示分类(没有则空);新事件:默认分类。 */
+export function initialCategory(existing: AgendaEvent | null, defaultCategory: string, cals: CalendarCategory[]): string {
+  return existing ? displayCategory(existing, cals) ?? "" : defaultCategory;
+}
+
+/** 有 href、带参与者、且策略不允许移动时返回 existing.href。 */
+export function lockedHrefFor(existing: AgendaEvent | null, policy: MovePolicy): string | undefined {
+  if (!existing?.href || policy.attendeeMoveAllowed || !hasParticipants(existing)) return undefined;
+  return existing.href;
+}
+
+export function resolveCategoryField(
+  typed: string,
+  initial: string,
+  existing: Pick<AgendaEvent, "category" | "targetCalendar" | "href"> | null,
+  cals: CalendarCategory[],
+  lockedHref: string | undefined,
+): CategoryOutcome {
+  if (existing && typed.trim() === initial.trim()) {
+    return { category: existing.category, targetCalendar: existing.targetCalendar };
+  }
+  const cal = calendarForCategory(typed, cals);
+  if (cal && (!lockedHref || calendarOf(lockedHref, [cal.url]) !== undefined)) {
+    const inCal = !!existing?.href && calendarOf(existing.href, [cal.url]) !== undefined;
+    return { category: undefined, targetCalendar: inCal ? undefined : cal.url };
+  }
+  return { category: typed.trim() || undefined, targetCalendar: undefined };
+}
+
 export function buildEventFromFields(
   fields: RawFormFields,
   existing: AgendaEvent | null,
   generateUid: () => string,
+  outcome?: CategoryOutcome,
 ): AgendaEvent {
-  const category = fields.category.trim() || undefined;
+  const category = outcome ? outcome.category : fields.category.trim() || undefined;
   const reminders = parseReminderMinutes(fields.reminder);
   return {
     uid: existing?.uid ?? generateUid(),
@@ -303,7 +374,7 @@ export function buildEventFromFields(
     href: existing?.href,
     etag: existing?.etag,
     baseHash: existing?.baseHash,
-    targetCalendar: existing?.targetCalendar,
+    targetCalendar: outcome ? outcome.targetCalendar : existing?.targetCalendar,
     exdates: existing?.exdates,
     tz: existing?.tz,
     url: existing?.url,

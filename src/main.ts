@@ -74,6 +74,7 @@ export default class OgendaPlugin extends Plugin {
           this.app,
           todayInTimezone(this.settings.timezone),
           this.settings.defaultCategory || getDefaultCategory(),
+          calendarCategories(this.settings),
           async (event) => {
             await this.store().savePanelEvent(event);
             this.refreshOpenPanels();

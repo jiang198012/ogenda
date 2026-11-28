@@ -935,6 +935,15 @@ textarea.ogenda-form-desc {
 .ogenda-form-cat-chip:hover {
   background: var(--background-modifier-hover);
 }
+.ogenda-form-cat-chip.is-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ogenda-form-cat-locked {
+  font-size: 0.8em;
+  color: var(--text-muted);
+  margin-bottom: 0.5em;
+}
 .ogenda-form-cat-input {
   width: 100%;
 }

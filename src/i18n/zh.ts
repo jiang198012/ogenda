@@ -82,6 +82,7 @@ export const zh: Record<string, string> = {
   "form.category.name": "分类",
   "form.category.desc": "点选已有分类，或输入新分类",
   "form.category.custom": "自定义",
+  "form.category.locked": "带参与者的事件不能在这里换日历，请在 Apple 日历里更换",
   "category.work": "工作",
   "category.personal": "个人",
   "category.study": "学习",

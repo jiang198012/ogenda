@@ -82,6 +82,7 @@ export const en: Record<string, string> = {
   "form.category.name": "Category",
   "form.category.desc": "Pick a category or type a new one",
   "form.category.custom": "Custom",
+  "form.category.locked": "Events with attendees can't change calendar here. Change it in Apple Calendar.",
   "category.work": "Work",
   "category.personal": "Personal",
   "category.study": "Study",

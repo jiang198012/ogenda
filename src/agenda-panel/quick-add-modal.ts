@@ -5,12 +5,14 @@ import { AgendaEvent } from "../core/event";
 import { parseQuickAdd } from "./quick-add";
 import { EventFormModal } from "./event-form-modal";
 import { t } from "../i18n";
+import { CalendarCategory } from "../settings/calendars";
 
 export class QuickAddModal extends Modal {
   constructor(
     app: App,
     private anchor: Date,
     private defaultCategory: string,
+    private calendars: CalendarCategory[],
     private saveEvent: (event: AgendaEvent) => Promise<void>,
     private defaultReminderMinutes = -1,
   ) {
@@ -41,6 +43,7 @@ export class QuickAddModal extends Modal {
         parsed && parsed.ok ? parsed.start : undefined,
         false,
         this.defaultCategory,
+        this.calendars,
         (created) => void this.saveEvent(created),
         undefined,
         undefined,

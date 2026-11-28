@@ -24,10 +24,15 @@ import {
   splitReminderInput,
   joinReminderInputs,
   shouldSaveOnEnter,
+  categoryChips,
+  initialCategory,
+  lockedHrefFor,
+  resolveCategoryField,
 } from "./event-form-fields";
 import { RRULE_PRESETS, presetForRrule, isValidRrule } from "./recurrence";
 import { t } from "../i18n";
-import { categoryColorFor } from "./colors";
+import { CalendarCategory } from "../settings/calendars";
+import { MOVE_POLICY } from "../sync/move-policy";
 import { getPredefinedCategories } from "./event-form-fields";
 import { createDateInputControls } from "./event-date-input";
 
@@ -46,6 +51,7 @@ export class EventFormModal extends Modal {
   private saveBtn!: HTMLButtonElement;
   private rruleCustomWrap: HTMLElement | null = null;
   private rruleCustomInput: HTMLInputElement | null = null;
+  private initialCategoryValue: string;
 
   constructor(
     app: App,
@@ -53,6 +59,7 @@ export class EventFormModal extends Modal {
     prefillStart: string | undefined,
     defaultAllDay: boolean,
     private defaultCategory: string,
+    private calendars: CalendarCategory[],
     private onSubmit: (event: AgendaEvent) => void,
     private onViewInNote: (() => void) | undefined,
     private onDelete: (() => void) | undefined,
@@ -62,6 +69,7 @@ export class EventFormModal extends Modal {
     private prefillTitle?: string,
   ) {
     super(app);
+    this.initialCategoryValue = initialCategory(existing, defaultCategory, calendars);
     const occ = overrideOccurrence;
     const allDay = occ ? (occ.event.allDay ?? defaultAllDay) : existing?.allDay ?? defaultAllDay;
     const start = occ ? occ.start : existing?.start ?? initialStart(prefillStart ?? "", allDay);
@@ -81,7 +89,7 @@ export class EventFormModal extends Modal {
       attendees: existing?.attendees?.join(", ") ?? "",
       status: existing?.status ?? "",
       rsvp: existing?.rsvp ?? "",
-      category: existing?.category ?? defaultCategory,
+      category: this.initialCategoryValue,
       description: existing?.description ?? "",
       reminder: (() => {
         const reminderEvent = occ?.event ?? existing;
@@ -177,13 +185,22 @@ export class EventFormModal extends Modal {
     const catChips = catRow.controlEl.createDiv({ cls: "ogenda-form-cat-chips" });
     const catInput = catRow.controlEl.createEl("input", { type: "text", cls: "ogenda-form-cat-input" });
 
-    const predefined = getPredefinedCategories();
+    const lockedHref = this.overrideOccurrence ? undefined : lockedHrefFor(this.existing, MOVE_POLICY);
+    const chipList = categoryChips(getPredefinedCategories().map((p) => p.value), this.calendars, lockedHref);
+    if (chipList.some((c) => c.disabled)) {
+      catRow.controlEl.createDiv({ cls: "ogenda-form-cat-locked", text: t("form.category.locked") });
+    }
     const renderChips = () => {
       catChips.empty();
-      for (const { value: c } of predefined) {
+      for (const chipInfo of chipList) {
+        const c = chipInfo.value;
         const chip = catChips.createDiv({ cls: "ogenda-form-cat-chip", text: c });
-        chip.style.borderLeftColor = categoryColorFor(c);
+        chip.style.borderLeftColor = chipInfo.color;
         if (this.fields.category === c) chip.addClass("active");
+        if (chipInfo.disabled) {
+          chip.addClass("is-disabled");
+          continue;
+        }
         chip.addEventListener("click", () => {
           this.fields.category = c;
           catInput.value = c;
@@ -474,8 +491,24 @@ export class EventFormModal extends Modal {
       return;
     }
     const event = this.overrideOccurrence
-      ? buildEventFromFields(this.fields, null, generateUid)
-      : buildEventFromFields(this.fields, this.existing, generateUid);
+      ? buildEventFromFields(
+          this.fields,
+          null,
+          generateUid,
+          resolveCategoryField(this.fields.category, this.initialCategoryValue, null, this.calendars, undefined),
+        )
+      : buildEventFromFields(
+          this.fields,
+          this.existing,
+          generateUid,
+          resolveCategoryField(
+            this.fields.category,
+            this.initialCategoryValue,
+            this.existing,
+            this.calendars,
+            lockedHrefFor(this.existing, MOVE_POLICY),
+          ),
+        );
     this.close();
     this.onSubmit(event);
   }
