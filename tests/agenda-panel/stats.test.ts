@@ -45,6 +45,12 @@ describe("computeStats", () => {
     expect(stats.byCategory).toEqual({ "工作": 2, "": 1 });
   });
 
+  it("counts categories through categoryOf", () => {
+    const events = [ev({ uid: "a", category: "工作" }), ev({ uid: "b" }), ev({ uid: "c", start: "2026-08-01T09:00:00" })];
+    const stats = computeStats(events, [], new Date(2026, 6, 15), () => "Work");
+    expect(stats.byCategory).toEqual({ Work: 2 });
+  });
+
   it("ranks the top 3 busiest days descending by event count", () => {
     const events = [
       ev({ uid: "a", start: "2026-07-06T09:00:00" }),

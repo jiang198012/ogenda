@@ -16,6 +16,8 @@ export interface AgendaEvent {
   rsvp?: string;
   busy?: string;
   category?: string;
+  /** 同步元数据:用户在表单里选的目标日历(md 字段 target_calendar)。不参与 hashEvent。 */
+  targetCalendar?: string;
   origin: EventOrigin;
   source?: string;
   protocol?: string;
@@ -100,6 +102,7 @@ export function eventToFields(ev: AgendaEvent): Record<string, string> {
   set("rsvp", ev.rsvp);
   set("busy", ev.busy);
   set("category", ev.category);
+  set("target_calendar", ev.targetCalendar);
   set("origin", ev.origin);
   set("source", ev.source);
   set("protocol", ev.protocol);

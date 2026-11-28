@@ -19,6 +19,7 @@ export function localToEvent(local: LocalEvent): AgendaEvent {
     status: f.status,
     rsvp: f.rsvp,
     category: f.category,
+    targetCalendar: f.target_calendar,
     rrule: f.rrule,
     exdates: f.exdates ? f.exdates.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
     ...reminderFields(f),

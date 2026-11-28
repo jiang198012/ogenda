@@ -102,7 +102,7 @@ function miniChip(
 ): HTMLElement {
   const mini = document.createElement("div");
   mini.className = "ogenda-month-mini";
-  mini.style.borderLeftColor = colors.category(occ.event.category);
+  mini.style.borderLeftColor = colors.category(colors.eventCategory(occ.event));
   // 紧凑标签:只显示标题,不显示时间(节约空间;时间由视图位置/详情表达)
   mini.textContent = occ.event.title;
   mini.addEventListener("click", () => onEventClick(occ));

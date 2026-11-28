@@ -10,7 +10,7 @@ export function monthOf(startIso: string): string {
 
 /** Optional fields the panel edit form owns — blanking one should delete it. Metadata is never here. */
 const PANEL_CLEARABLE_FIELDS = [
-  "end", "location", "organizer", "attendees", "status", "rsvp", "category", "description", "reminder", "reminders",
+  "end", "location", "organizer", "attendees", "status", "rsvp", "category", "target_calendar", "description", "reminder", "reminders",
 ];
 
 /** 月度文件名契约:只有 YYYY-MM.md 是月度日程笔记。同目录的备份(.bak)、杂散笔记、
@@ -29,7 +29,7 @@ function monthlyPaths(paths: string[]): string[] {
  * Local-only fields (rsvp) and ALL sync metadata (etag/href/base_hash/...) are never here.
  */
 const SYNC_CLEARABLE_FIELDS = [
-  "end", "location", "organizer", "attendees", "status", "category", "description", "rrule", "exdates", "reminder", "reminders",
+  "end", "location", "organizer", "attendees", "status", "category", "target_calendar", "description", "rrule", "exdates", "reminder", "reminders",
 ];
 
 export interface SyncSummary {

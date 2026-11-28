@@ -225,6 +225,11 @@ describe("fieldsToEvent — extended synced fields", () => {
     expect(ev.category).toBe("工作");
   });
 
+  it("fieldsToEvent carries target_calendar", () => {
+    const ev = fieldsToEvent({ uid: "u", title: "会", start: "2026-07-14T15:00:00", target_calendar: "https://h/work/" });
+    expect(ev.targetCalendar).toBe("https://h/work/");
+  });
+
   it("a pushUpdate payload carries the extended fields (they reach eventToVCalendar intact)", () => {
     const s = serverEvent({ description: "旧", organizer: "a@x", status: "confirmed", category: "工作" });
     const l = mkLocal(s);

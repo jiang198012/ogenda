@@ -68,6 +68,7 @@ export function fieldsToEvent(fields: Record<string, string>): AgendaEvent {
     attendees: attendees.length ? attendees : undefined,
     status: fields["status"],
     category: fields["category"],
+    targetCalendar: fields["target_calendar"],
     rrule: fields["rrule"],
     exdates: exdates.length ? exdates : undefined,
     ...(reminders ? { reminders } : {}),

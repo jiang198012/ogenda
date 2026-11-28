@@ -144,3 +144,9 @@ describe("hashEvent — extended field set", () => {
     expect(hashEvent({ ...b, attendees: ["a@x", "b@x"] })).not.toBe(hashEvent({ ...b, attendees: ["b@x", "a@x"] }));
   });
 });
+
+it("stores target_calendar but leaves it out of the hash", () => {
+  const base: AgendaEvent = { uid: "u", title: "t", start: "2026-12-01T09:00:00", origin: "local" };
+  expect(eventToFields({ ...base, targetCalendar: "https://h/work/" }).target_calendar).toBe("https://h/work/");
+  expect(hashEvent({ ...base, targetCalendar: "https://h/work/" })).toBe(hashEvent(base));
+});

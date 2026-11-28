@@ -30,6 +30,12 @@ describe("localToEvent", () => {
     expect(ev.tz).toBe("Asia/Shanghai");
   });
 
+  it("carries target_calendar", () => {
+    const l = syncedLocal();
+    l.fields.target_calendar = "https://h/work/";
+    expect(localToEvent(l).targetCalendar).toBe("https://h/work/");
+  });
+
   it("reflects a local-origin block as origin 'local', not synced", () => {
     const l: LocalEvent = { uid: "u", hasHref: false, prose: "", fields: { uid: "u", title: "t", start: "2026-07-20", origin: "local" } };
     expect(localToEvent(l).origin).toBe("local");

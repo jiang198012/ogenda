@@ -303,6 +303,7 @@ export function buildEventFromFields(
     href: existing?.href,
     etag: existing?.etag,
     baseHash: existing?.baseHash,
+    targetCalendar: existing?.targetCalendar,
     exdates: existing?.exdates,
     tz: existing?.tz,
     url: existing?.url,

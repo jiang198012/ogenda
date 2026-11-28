@@ -20,7 +20,12 @@ function monthKey(d: Date): string {
   return `${y}-${m}`;
 }
 
-export function computeStats(events: AgendaEvent[], local: LocalEvent[], monthAnchor: Date): AgendaStats {
+export function computeStats(
+  events: AgendaEvent[],
+  local: LocalEvent[],
+  monthAnchor: Date,
+  categoryOf: (ev: AgendaEvent) => string | undefined = (ev) => ev.category,
+): AgendaStats {
   const targetMonth = monthKey(monthAnchor);
   const monthEvents = events.filter((e) => monthOf(e.start) === targetMonth);
 
@@ -35,7 +40,7 @@ export function computeStats(events: AgendaEvent[], local: LocalEvent[], monthAn
   for (const ev of monthEvents) {
     const statusKey = ev.status ?? "";
     byStatus[statusKey] = (byStatus[statusKey] ?? 0) + 1;
-    const catKey = ev.category ?? "";
+    const catKey = categoryOf(ev) ?? "";
     byCategory[catKey] = (byCategory[catKey] ?? 0) + 1;
     if (ev.allDay) allDayCount++;
     else timedCount++;

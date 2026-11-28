@@ -1,4 +1,7 @@
 import { t } from "../i18n";
+import { AgendaEvent } from "../core/event";
+import { CalendarCategory, calendarForCategory } from "../settings/calendars";
+import { displayCategory } from "./display-category";
 
 export interface StatusStyle {
   label: string;
@@ -68,14 +71,20 @@ export function hexToRgba(hex: string, alpha: number): string {
 
 export interface ColorResolver {
   status(raw: string | undefined): StatusStyle;
+  /** 分类名对应某个已对应日历且该日历有颜色时用日历颜色,否则 categoryColorFor。 */
   category(name: string | undefined): string;
-  categoryPillBg(name: string | undefined): string;
+  categoryPillBg(name: string | undefined): string; // hexToRgba(category(name), 0.15)
+  /** displayCategory(ev, calendars) */
+  eventCategory(ev: AgendaEvent): string | undefined;
 }
 
-export function createColorResolver(): ColorResolver {
+export function createColorResolver(calendars: CalendarCategory[] = []): ColorResolver {
+  const category = (name: string | undefined): string =>
+    calendarForCategory(name, calendars)?.color ?? categoryColorFor(name ?? "");
   return {
     status: (raw) => statusStyle(raw),
-    category: (name) => categoryColorFor(name ?? ""),
-    categoryPillBg: (name) => hexToRgba(categoryColorFor(name ?? ""), 0.15),
+    category,
+    categoryPillBg: (name) => hexToRgba(category(name), 0.15),
+    eventCategory: (ev) => displayCategory(ev, calendars),
   };
 }

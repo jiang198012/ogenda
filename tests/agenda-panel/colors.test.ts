@@ -61,3 +61,21 @@ describe("createColorResolver", () => {
     expect(createColorResolver().status("confirmed").label).toBe("已确认");
   });
 });
+
+describe("createColorResolver with mapped calendars", () => {
+  const cals = [{ url: "https://h/work/", category: "Work", color: "#112233" }, { url: "https://h/health/", category: "Health" }];
+  it("uses a mapped calendar's color for its category, any case", () => {
+    const c = createColorResolver(cals);
+    expect(c.category(" work")).toBe("#112233");
+    expect(c.categoryPillBg("Work")).toBe("rgba(17, 34, 51, 0.15)");
+  });
+  it("falls back to the hash color when the mapped calendar has no color", () => {
+    expect(createColorResolver(cals).category("Health")).toBe(categoryColorFor("Health"));
+  });
+  it("matches 1.4.0 colors and categories without mapped calendars", () => {
+    const c = createColorResolver();
+    expect(c.category("工作")).toBe(categoryColorFor("工作"));
+    expect(c.eventCategory({ uid: "u", title: "t", start: "2026-12-01", origin: "synced", href: "https://h/work/a.ics" })).toBeUndefined();
+    expect(c.eventCategory({ uid: "u", title: "t", start: "2026-12-01", origin: "synced", category: "工作" })).toBe("工作");
+  });
+});

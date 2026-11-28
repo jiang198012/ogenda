@@ -105,6 +105,17 @@ describe("renderListView", () => {
     expect(when.querySelector(".ogenda-event-time")?.textContent).toBe("14:00");
   });
 
+  it("labels an event with its display category", () => {
+    const container = document.createElement("div");
+    const colors = createColorResolver([{ url: "https://h/work/", category: "Work", color: "#112233" }]);
+    const occ: EventOccurrence = {
+      event: { uid: "a", title: "x", start: "2026-07-18T14:00:00", origin: "synced", href: "https://h/work/a.ics" },
+      start: "2026-07-18T14:00:00",
+    };
+    renderListView(container, [occ], () => {}, colors);
+    expect(container.querySelector(".ogenda-cat-pill")!.textContent).toBe("Work");
+  });
+
   it("renders an empty list without throwing (T5.7)", () => {
     const container = document.createElement("div");
     expect(() => renderListView(container, [], () => {})).not.toThrow();

@@ -112,6 +112,14 @@ describe("buildEventFromFields", () => {
     expect(ev.lastSynced).toBeUndefined();
   });
 
+  it("keeps the existing target_calendar", () => {
+    const existing: AgendaEvent = {
+      uid: "u", title: "old", start: "2026-07-01T09:00:00", origin: "synced", targetCalendar: "https://h/health/",
+    };
+    const fields = { ...blankFields(), title: "新标题", start: "2026-07-01T09:00:00" };
+    expect(buildEventFromFields(fields, existing, () => "new").targetCalendar).toBe("https://h/health/");
+  });
+
   it("splits attendees on comma, trimming whitespace, undefined when empty", () => {
     const fields = { ...blankFields(), title: "t", start: "2026-07-20T10:00:00", attendees: "a@x, b@x ,c@x" };
     const ev = buildEventFromFields(fields, null, () => "u@ogenda");

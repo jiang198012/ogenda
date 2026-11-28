@@ -1,5 +1,6 @@
 import { Plugin, Notice, Editor } from "obsidian";
 import { OgendaSettings, sanitizeSettings } from "./settings/settings";
+import { calendarCategories } from "./settings/calendars";
 import { OgendaSettingTab, getObsidianLocale } from "./settings/settings-tab";
 import { ObsidianFileStore } from "./store/obsidian-file-store";
 import { MonthlyStore } from "./store/monthly-store";
@@ -120,6 +121,7 @@ export default class OgendaPlugin extends Plugin {
           () => this.settings.defaultReminderMinutes,
           () => this.settings.timeSegments,
           () => this.syncStatus,
+          () => calendarCategories(this.settings),
         ),
     );
     this.addCommand({

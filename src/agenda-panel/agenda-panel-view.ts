@@ -17,6 +17,7 @@ import { renderStatsView } from "./views/stats-view";
 import { renderMiniCalendar, monthsToFill, daysWithEvents } from "./mini-calendar";
 import { localToEvent } from "./local-to-event";
 import { createColorResolver } from "./colors";
+import { CalendarCategory } from "../settings/calendars";
 import { formatDate, formatWeek, formatMonth } from "./date-format";
 import { getLanguage, t } from "../i18n";
 import { isAtToday, shiftAnchorFor } from "./today-nav";
@@ -46,6 +47,7 @@ export class AgendaPanelView extends ItemView {
     private getDefaultReminder: () => number,
     private getSegments: () => TimeSegment[],
     private getSyncStatus: () => SyncStatus = () => "idle",
+    private getCalendarCategories: () => CalendarCategory[] = () => [],
   ) {
     super(leaf);
     this.anchor = this.safeToday();
@@ -325,7 +327,7 @@ export class AgendaPanelView extends ItemView {
       if (renderId !== this.renderId) return;
       if (skipped > 0) new Notice(t("notice.unreadableBlocks", { count: skipped }), 10000);
       const events: AgendaEvent[] = local.map(localToEvent);
-      const colors = createColorResolver();
+      const colors = createColorResolver(this.getCalendarCategories());
       const newBtn = head.createDiv({ cls: "ogenda-panel-newbtn", text: t("panel.newEvent") });
       newBtn.addEventListener("click", () => {
         new EventFormModal(
@@ -393,7 +395,7 @@ export class AgendaPanelView extends ItemView {
         // Anchor stats on the shown month via this.anchor — NOT rangeForTab().start, which is
         // the month grid's first cell and sits in the PREVIOUS month whenever the 1st isn't a
         // Monday, silently reporting the wrong month.
-        renderStatsView(body, computeStats(events, local, this.anchor), colors);
+        renderStatsView(body, computeStats(events, local, this.anchor, (ev) => colors.eventCategory(ev)), colors);
       } else {
         const { start, end } = this.rangeForTab();
         const occurrences = expandOccurrences(events, start, end);

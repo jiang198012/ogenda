@@ -154,7 +154,7 @@ export function renderWeekView(
       if (span.continuesAfter) bar.classList.add("ogenda-week-span-next");
       bar.style.gridColumn = `${span.startCol + 1} / ${span.endCol + 2}`;
       bar.style.gridRow = `${span.lane + 1}`;
-      bar.style.borderLeftColor = colors.category(span.occ.event.category);
+      bar.style.borderLeftColor = colors.category(colors.eventCategory(span.occ.event));
       bar.dataset.startCol = String(span.startCol);
       bar.dataset.endCol = String(span.endCol);
       spanBars.push({ bar, startCol: span.startCol, endCol: span.endCol });

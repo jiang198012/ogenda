@@ -174,7 +174,7 @@ export function renderTimeGrid(
     const occ = item.occ;
     const block = document.createElement("div");
     block.className = blockClass;
-    block.style.borderLeftColor = colors.category(occ.event.category);
+    block.style.borderLeftColor = colors.category(colors.eventCategory(occ.event));
     // 窗口相对坐标:layout 返回绝对分钟,渲染要减去窗口起点(否则与分区色带错位)
     const relTop = item.topMin - range.startMin;
     const relBottom = item.bottomMin - range.startMin;

@@ -34,7 +34,7 @@ export function renderDayView(
     for (const occ of layout.allDay) {
       const chip = document.createElement("div");
       chip.className = "ogenda-day-allday-chip";
-      chip.style.borderLeftColor = colors.category(occ.event.category);
+      chip.style.borderLeftColor = colors.category(colors.eventCategory(occ.event));
       // 紧凑标签:只显示标题
       chip.textContent = occ.event.title;
       chip.title = t("view.allDay");

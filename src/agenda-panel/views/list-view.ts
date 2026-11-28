@@ -61,7 +61,7 @@ export function renderListView(
       const ev = occ.event;
       const row = document.createElement("div");
       row.className = "ogenda-event-row";
-      row.style.borderLeftColor = colors.category(ev.category);
+      row.style.borderLeftColor = colors.category(colors.eventCategory(ev));
       row.addEventListener("click", () => onEventClick(occ));
 
       const when = document.createElement("div");
@@ -98,12 +98,13 @@ export function renderListView(
         pill.style.background = st.bg;
         row.appendChild(pill);
       }
-      if (ev.category) {
+      const displayCat = colors.eventCategory(ev);
+      if (displayCat) {
         const cat = document.createElement("span");
         cat.className = "ogenda-cat-pill";
-        cat.textContent = ev.category;
-        cat.style.color = colors.category(ev.category);
-        cat.style.background = colors.categoryPillBg(ev.category);
+        cat.textContent = displayCat;
+        cat.style.color = colors.category(displayCat);
+        cat.style.background = colors.categoryPillBg(displayCat);
         row.appendChild(cat);
       }
 

@@ -236,3 +236,28 @@ describe("MonthlyStore.savePanelEvent — description is panel-clearable", () =>
     expect(text).toContain("href:: https://x/a.ics");
   });
 });
+
+describe("MonthlyStore — target_calendar is clearable", () => {
+  const ev: AgendaEvent = {
+    uid: "a@x", title: "会", start: "2026-07-14T10:00:00", origin: "synced",
+    href: "https://x/a.ics", targetCalendar: "https://h/work/",
+  };
+
+  it("savePanelEvent removes target_calendar when the event has none", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await store.savePanelEvent(ev);
+    expect(await fs.read("Agenda/2026-07.md")).toContain("target_calendar:: https://h/work/");
+    await store.savePanelEvent({ ...ev, targetCalendar: undefined });
+    expect(await fs.read("Agenda/2026-07.md")).not.toContain("target_calendar::");
+  });
+
+  it("sync removes target_calendar when the event has none", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await store.sync([ev]);
+    expect(await fs.read("Agenda/2026-07.md")).toContain("target_calendar:: https://h/work/");
+    await store.sync([{ ...ev, targetCalendar: undefined }]);
+    expect(await fs.read("Agenda/2026-07.md")).not.toContain("target_calendar::");
+  });
+});
