@@ -1,13 +1,17 @@
 import { AgendaEvent, hashEvent } from "../core/event";
 import { eventToVCalendar } from "../core/ical-gen";
 import { MonthlyStore, SyncSummary } from "../store/monthly-store";
+import { CalDavHttpError } from "../connectors/caldav/caldav-connector";
+import { SyncedCalendar } from "../settings/settings";
 import { planSync } from "./plan";
+import { calendarOf } from "./calendar-scope";
+import { calendarDisplayName, fetchAllCalendars } from "./multi-fetch";
 import { t } from "../i18n";
 
 export type Notify = (message: string) => void;
 
 export interface CalDavSource {
-  fetch(): Promise<AgendaEvent[]>;
+  fetch(calendarUrl: string): Promise<AgendaEvent[]>;
   putEvent(url: string, ics: string, ifMatch?: string): Promise<{ status: number; etag?: string; text?: string }>;
   deleteEvent(url: string, ifMatch: string): Promise<{ status: number }>;
 }
@@ -22,7 +26,27 @@ export interface BidirectionalSummary {
   conflicts: number;
   deleted: number;
   markedServerDeleted: number;
+  /** Calendars that failed temporarily this round (deletion judgement and creates were skipped). */
+  failedCalendars: number;
+  /** Calendars the server reported as gone (HTTP 404/410). */
+  missingCalendars: number;
+  /** Uids found in more than one calendar; only one copy was synced. */
+  duplicates: number;
+  /** No-href local events not created this round because a calendar failed. */
+  createsDeferred: number;
   store: SyncSummary;
+}
+
+export interface SyncTarget {
+  /** Checked calendars to fetch and sync. */
+  calendars: SyncedCalendar[];
+  /** Where new (no-href) local events are created. */
+  defaultUrl: string;
+}
+
+/** One calendar that is also the create target — the pre-multi-calendar behavior. */
+export function singleCalendarTarget(url: string): SyncTarget {
+  return { calendars: [{ url, name: "" }], defaultUrl: url };
 }
 
 export interface SyncOptions {
@@ -63,7 +87,7 @@ function errMsg(e: unknown): string {
 
 export async function syncBidirectional(
   source: CalDavSource,
-  calendarUrl: string,
+  target: SyncTarget,
   store: MonthlyStore,
   notify: Notify,
   opts: SyncOptions = {},
@@ -74,10 +98,38 @@ export async function syncBidirectional(
   const flushEvery = Math.max(1, opts.flushEvery ?? DEFAULT_FLUSH_EVERY);
   const sleep = opts.sleep ?? realSleep;
 
-  const [read, server] = await Promise.all([store.readEvents(), source.fetch()]);
+  const read = await store.readEvents();
   const local = read.events;
+  // local hrefs pick the winning copy when a uid shows up in more than one calendar
+  const localHrefByUid = new Map<string, string>();
+  for (const l of local) if (l.fields["href"]) localHrefByUid.set(l.uid, l.fields["href"]);
+  const { server, fetched, missing, failed, duplicateTitles } = await fetchAllCalendars(
+    (url) => source.fetch(url),
+    target.calendars,
+    target.defaultUrl,
+    localHrefByUid,
+  );
+  // nothing fetched: fail the whole round with the original error before writing anything,
+  // same as a failed fetch in the single-calendar days
+  if (fetched.size === 0) throw (failed[0] ?? missing[0]).error;
+
+  for (const m of missing) {
+    notify(t("sync.calendarMissing", { name: calendarDisplayName(m.calendar), status: (m.error as CalDavHttpError).status }));
+  }
+  for (const f of failed) {
+    notify(t("sync.calendarFailed", { name: calendarDisplayName(f.calendar), msg: errMsg(f.error) }));
+  }
+  if (duplicateTitles.length) notify(t("sync.duplicateUid", { titles: duplicateTitles.join("、") }));
+
   const syncState = await store.readSyncState();
-  const plan = planSync(server, local, syncState.tracked);
+  const calendarUrls = target.calendars.map((c) => c.url);
+  const plan = planSync(server, local, syncState.tracked, {
+    calendarOf: (h) => calendarOf(h, calendarUrls),
+    fetched,
+    // a temporarily failed calendar may hold any "missing" uid: judge no server deletions this round
+    // (a missing calendar has no events, so it doesn't block the judgement)
+    judgeDeletions: failed.length === 0,
+  });
 
   // Adopted events already carry the SERVER event's baseHash from planSync — never re-hash them.
   const toApply: AgendaEvent[] = plan.applyServer.map(withBaseHash);
@@ -147,10 +199,14 @@ export async function syncBidirectional(
     }
   }
 
-  const creates = plan.pushCreate.slice(0, Math.max(0, maxCreates));
-  const createBacklog = plan.pushCreate.length - creates.length;
+  // While a calendar is failing we can't confirm a no-href uid isn't already on the server
+  // (adoption needs that), so creating now could duplicate it: leave every create for next round.
+  const createsDeferred = failed.length > 0 ? plan.pushCreate.length : 0;
+  const toCreate = failed.length > 0 ? [] : plan.pushCreate;
+  const creates = toCreate.slice(0, Math.max(0, maxCreates));
+  const createBacklog = toCreate.length - creates.length;
   for (const ev of creates) {
-    const url = resourceUrl(calendarUrl, ev.uid);
+    const url = resourceUrl(target.defaultUrl, ev.uid);
     await pace();
     try {
       const res = await putWith503Retry(url, eventToVCalendar(ev));
@@ -174,6 +230,7 @@ export async function syncBidirectional(
   if (createBacklog > 0) {
     notify(t("sync.createRemaining", { done: creates.length, created, remaining: createBacklog }));
   }
+  if (createsDeferred > 0) notify(t("sync.createsDeferred", { count: createsDeferred }));
 
   for (const c of plan.conflicts) {
     toApply.push(withBaseHash(c.server));
@@ -213,8 +270,11 @@ export async function syncBidirectional(
   // Building it this way (rather than copying the old ledger and subtracting) is what lets
   // events that were already synced under pre-D3 code get seeded into tracking on their
   // first D3 sync, even when nothing about them changed this round.
+  // The one exception is plan.carryTracked: entries whose server copy wasn't judged this round
+  // (calendar not fetched, or another one failed) are kept as-is, or a local deletion made in
+  // the meantime would come back as a "new" server event next round.
   const serverByUidForTracking = new Map(server.map((s) => [s.uid, s]));
-  const newTracked: Record<string, { href: string; etag: string }> = {};
+  const newTracked: Record<string, { href: string; etag: string }> = { ...plan.carryTracked };
   for (const l of local) {
     if (!l.hasHref) continue;
     const s = serverByUidForTracking.get(l.uid);
@@ -256,6 +316,10 @@ export async function syncBidirectional(
     conflicts: plan.conflicts.length,
     deleted,
     markedServerDeleted,
+    failedCalendars: failed.length,
+    missingCalendars: missing.length,
+    duplicates: duplicateTitles.length,
+    createsDeferred,
     store: storeSummary,
   };
 }

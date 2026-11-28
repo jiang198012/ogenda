@@ -2,10 +2,11 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { AgendaEvent, hashEvent } from "../../src/core/event";
 import { InMemoryFileStore } from "../../src/store/file-store";
 import { MonthlyStore } from "../../src/store/monthly-store";
-import { CalDavSource, syncBidirectional } from "../../src/sync/bidirectional";
+import { CalDavSource, singleCalendarTarget, syncBidirectional } from "../../src/sync/bidirectional";
 import { setLanguage } from "../../src/i18n";
+import { CalDavHttpError } from "../../src/connectors/caldav/caldav-connector";
 
-const CAL_URL = "https://cal.example/home";
+const CAL_URL = singleCalendarTarget("https://cal.example/home");
 
 beforeEach(() => setLanguage("zh"));
 
@@ -498,5 +499,230 @@ describe("syncBidirectional", () => {
     expect(round2Calls).toHaveLength(1);
     expect(round2Calls[0].ics).toContain("本地权威标题");
     expect(round2Calls[0].ifMatch).toBe('"srv1"');
+  });
+});
+
+describe("syncBidirectional across calendars", () => {
+  const HOME = { url: "https://cal.example/home/", name: "家" };
+  const WORK = { url: "https://cal.example/work/", name: "工作" };
+  const TWO = { calendars: [HOME, WORK], defaultUrl: HOME.url };
+  const multiSource = (byUrl: Record<string, AgendaEvent[] | Error>, calls: PutCall[] = []): CalDavSource => ({
+    fetch: async (url) => {
+      const v = byUrl[url];
+      if (v instanceof Error) throw v;
+      return v ?? [];
+    },
+    putEvent: async (url, ics, ifMatch) => {
+      calls.push({ url, ics, ifMatch });
+      return { status: 201, etag: '"n1"' };
+    },
+    deleteEvent: async () => ({ status: 204 }),
+  });
+  const homeEv = mkSynced({ uid: "h@x", title: "家里的事", href: `${HOME.url}h.ics` });
+  const workEv = mkSynced({ uid: "w@x", title: "工作的事", href: `${WORK.url}w.ics` });
+  const fast = { sleep: async () => {} };
+  const p = "Agenda/2026-07.md";
+
+  it("syncs two calendars and writes edits back to each event's own calendar", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const msgs: string[] = [];
+
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv] }), TWO, store, (m) => msgs.push(m), fast);
+    const pulled = (await fs.read(p))!;
+    expect(pulled).toContain("家里的事");
+    expect(pulled).toContain("工作的事");
+
+    await fs.write(p, pulled.replace(/工作的事/g, "改过的工作"));
+    const calls: PutCall[] = [];
+    await syncBidirectional(
+      multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv] }, calls),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${WORK.url}w.ics`);
+    expect(calls[0].ics).toContain("改过的工作");
+  });
+
+  it("defers creates while a calendar fails, then creates exactly once", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await fs.write(p, "# 2026-07\n\n## 新事\n- uid:: n@x\n- title:: 新事\n- start:: 2026-07-15T10:00:00\n");
+    const msgs: string[] = [];
+
+    // round 1: WORK fails → the create waits
+    const calls1: PutCall[] = [];
+    const r1 = await syncBidirectional(
+      multiSource({ [HOME.url]: [], [WORK.url]: new Error("network down") }, calls1),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+    expect(calls1.filter((c) => c.url.includes("n%40x"))).toHaveLength(0);
+    expect(r1.createsDeferred).toBe(1);
+    const text1 = (await fs.read(p))!;
+    expect(text1).toContain("uid:: n@x");
+    expect(text1).not.toContain("href::");
+
+    // round 2: both calendars fine → created once, in the default calendar
+    const calls2: PutCall[] = [];
+    await syncBidirectional(multiSource({ [HOME.url]: [], [WORK.url]: [] }, calls2), TWO, store, (m) => msgs.push(m), fast);
+    expect(calls2.filter((c) => c.url === `${HOME.url}n%40x.ics`)).toHaveLength(1);
+
+    // round 3: the server now returns the new event → nothing more to write
+    const created = mkSynced({ uid: "n@x", title: "新事", start: "2026-07-15T10:00:00", href: `${HOME.url}n%40x.ics`, etag: '"n1"' });
+    const calls3: PutCall[] = [];
+    await syncBidirectional(
+      multiSource({ [HOME.url]: [created], [WORK.url]: [] }, calls3),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+    expect(calls3).toHaveLength(0);
+  });
+
+  it("marks nothing and keeps the ledger when one calendar fails", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const msgs: string[] = [];
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv] }), TWO, store, (m) => msgs.push(m), fast);
+
+    const summary = await syncBidirectional(
+      multiSource({ [HOME.url]: [homeEv], [WORK.url]: new Error("network down") }),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+
+    expect(summary.markedServerDeleted).toBe(0);
+    expect((await fs.read(p))!).not.toContain("server_deleted");
+    expect((await store.readSyncState()).tracked["w@x"]).toBeDefined();
+  });
+
+  it("does not mark an event of a fetched calendar while another calendar fails", async () => {
+    // e.g. Apple moved h@x from HOME into WORK, and WORK fails this round
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [] }), TWO, store, () => {}, fast);
+
+    const summary = await syncBidirectional(
+      multiSource({ [HOME.url]: [], [WORK.url]: new Error("network down") }),
+      TWO,
+      store,
+      () => {},
+      fast,
+    );
+
+    expect(summary.markedServerDeleted).toBe(0);
+    expect((await fs.read(p))!).not.toContain("server_deleted");
+    expect((await store.readSyncState()).tracked["h@x"]).toBeDefined();
+  });
+
+  it("does not block other calendars when one calendar is missing (404)", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv] }), TWO, store, () => {}, fast);
+    await fs.write(
+      "Agenda/2026-08.md",
+      "# 2026-08\n\n## 新块\n- uid:: n2@x\n- title:: 新块\n- start:: 2026-08-01T10:00:00\n",
+    );
+
+    const calls: PutCall[] = [];
+    const msgs: string[] = [];
+    await syncBidirectional(
+      multiSource({ [HOME.url]: [homeEv], [WORK.url]: new CalDavHttpError(404) }, calls),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+
+    expect(calls.filter((c) => c.url === `${HOME.url}n2%40x.ics`)).toHaveLength(1);
+    expect(msgs.some((m) => m.includes("工作") && m.includes("404"))).toBe(true);
+    expect((await store.readSyncState()).tracked["w@x"]).toBeDefined();
+  });
+
+  it("updates the local href when the server moved an event to another checked calendar", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [] }), TWO, store, () => {}, fast);
+
+    const moved = mkSynced({ uid: "h@x", title: "家里的事", href: `${WORK.url}h.ics` });
+    const calls: PutCall[] = [];
+    const summary = await syncBidirectional(
+      multiSource({ [HOME.url]: [], [WORK.url]: [moved] }, calls),
+      TWO,
+      store,
+      () => {},
+      fast,
+    );
+
+    expect(calls).toHaveLength(0);
+    expect((await fs.read(p))!).toContain(`${WORK.url}h.ics`);
+    expect(summary.markedServerDeleted).toBe(0);
+  });
+
+  it("throws the original error without touching files when every calendar fails", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await store.sync([homeEv]);
+    await fs.write(p, (await fs.read(p))!.replace(/家里的事/g, "本地改过"));
+    const before = new Map(fs.files);
+
+    await expect(
+      syncBidirectional(
+        multiSource({ [HOME.url]: new Error("network down"), [WORK.url]: new Error("network down") }),
+        TWO,
+        store,
+        () => {},
+        fast,
+      ),
+    ).rejects.toThrow("network down");
+    expect(fs.files).toEqual(before);
+  });
+
+  it("drops tracked entries of unchecked calendars without marking them", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv] }), TWO, store, () => {}, fast);
+
+    await syncBidirectional(
+      multiSource({ [HOME.url]: [homeEv] }),
+      { calendars: [HOME], defaultUrl: HOME.url },
+      store,
+      () => {},
+      fast,
+    );
+
+    expect((await store.readSyncState()).tracked["w@x"]).toBeUndefined();
+    const text = (await fs.read(p))!;
+    expect(text).toContain("uid:: w@x");
+    expect(text).not.toContain("server_deleted");
+  });
+
+  it("reports a uid found in two calendars once", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const inHome = mkSynced({ uid: "d@x", title: "重复", href: `${HOME.url}d.ics` });
+    const inWork = mkSynced({ uid: "d@x", title: "重复", href: `${WORK.url}d.ics` });
+    const msgs: string[] = [];
+
+    const summary = await syncBidirectional(
+      multiSource({ [HOME.url]: [inHome], [WORK.url]: [inWork] }),
+      TWO,
+      store,
+      (m) => msgs.push(m),
+      fast,
+    );
+
+    expect(msgs.filter((m) => m.includes("重复"))).toHaveLength(1);
+    expect(summary.duplicates).toBe(1);
   });
 });
