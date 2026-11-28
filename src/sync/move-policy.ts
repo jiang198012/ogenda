@@ -5,7 +5,9 @@ export interface MovePolicy {
   attendeeMoveAllowed: boolean;
 }
 
-// Updated after the iCloud spike (Task 1, Step 5).
+// Set from the iCloud spike: docs/superpowers/spikes/2026-11-28-icloud-color-move-spike.md
+// (an event with an external invitee could not be created on the test account, so the
+// attendee MOVE was never verified; stays false).
 export const MOVE_POLICY: MovePolicy = { attendeeMoveAllowed: false };
 
 /** organizer 非空(trim 后)或 attendees 至少一项。 */
