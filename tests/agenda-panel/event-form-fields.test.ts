@@ -501,6 +501,16 @@ describe("resolveCategoryField", () => {
   it("never targets another calendar for a locked event", () => {
     expect(resolveCategoryField("Health", "工作", inWork, [WORK, HEALTH], inWork.href)).toEqual({ category: "Health", targetCalendar: undefined });
   });
+  it("treats clicking the already-selected chip as a choice when touched", () => {
+    const ownInHome = { category: "工作", targetCalendar: undefined, href: "https://h/home/a.ics" };
+    expect(resolveCategoryField("工作", "工作", ownInHome, [WORK], undefined, true)).toEqual({ category: undefined, targetCalendar: WORK.url });
+    expect(resolveCategoryField("工作", "工作", ownInHome, [WORK], undefined)).toEqual({ category: "工作", targetCalendar: undefined });
+  });
+  it("does not move a locked event even when touched", () => {
+    const lockedHome = { category: "工作", targetCalendar: undefined, href: "https://h/home/a.ics" };
+    expect(resolveCategoryField("Health", "工作", lockedHome, [WORK, HEALTH], lockedHome.href, true))
+      .toEqual({ category: "Health", targetCalendar: undefined });
+  });
   it("behaves as 1.4.0 without mapped calendars", () => {
     expect(resolveCategoryField("工作", "个人", null, [], undefined)).toEqual({ category: "工作", targetCalendar: undefined });
     expect(resolveCategoryField(" ", "个人", null, [], undefined)).toEqual({ category: undefined, targetCalendar: undefined });

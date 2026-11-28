@@ -335,8 +335,9 @@ export function resolveCategoryField(
   existing: Pick<AgendaEvent, "category" | "targetCalendar" | "href"> | null,
   cals: CalendarCategory[],
   lockedHref: string | undefined,
+  touched = false,
 ): CategoryOutcome {
-  if (existing && typed.trim() === initial.trim()) {
+  if (existing && !touched && typed.trim() === initial.trim()) {
     return { category: existing.category, targetCalendar: existing.targetCalendar };
   }
   const cal = calendarForCategory(typed, cals);

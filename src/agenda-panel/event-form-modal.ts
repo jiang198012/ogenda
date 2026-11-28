@@ -52,6 +52,7 @@ export class EventFormModal extends Modal {
   private rruleCustomWrap: HTMLElement | null = null;
   private rruleCustomInput: HTMLInputElement | null = null;
   private initialCategoryValue: string;
+  private categoryTouched = false;
 
   constructor(
     app: App,
@@ -202,6 +203,7 @@ export class EventFormModal extends Modal {
           continue;
         }
         chip.addEventListener("click", () => {
+          this.categoryTouched = true;
           this.fields.category = c;
           catInput.value = c;
           renderChips();
@@ -210,6 +212,7 @@ export class EventFormModal extends Modal {
     };
     catInput.value = this.fields.category;
     catInput.addEventListener("input", () => {
+      this.categoryTouched = true;
       this.fields.category = catInput.value;
       renderChips();
     });
@@ -495,7 +498,7 @@ export class EventFormModal extends Modal {
           this.fields,
           null,
           generateUid,
-          resolveCategoryField(this.fields.category, this.initialCategoryValue, null, this.calendars, undefined),
+          resolveCategoryField(this.fields.category, this.initialCategoryValue, null, this.calendars, undefined, this.categoryTouched),
         )
       : buildEventFromFields(
           this.fields,
@@ -507,6 +510,7 @@ export class EventFormModal extends Modal {
             this.existing,
             this.calendars,
             lockedHrefFor(this.existing, MOVE_POLICY),
+            this.categoryTouched,
           ),
         );
     this.close();
