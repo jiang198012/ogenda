@@ -13,6 +13,13 @@ export interface CalDavConfig {
 
 const QUERY_BODY = `<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"/></c:comp-filter></c:filter></c:calendar-query>`;
 
+export class CalDavHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`CalDAV query failed: HTTP ${status}`);
+    this.name = "CalDavHttpError";
+  }
+}
+
 export class CalDavConnector implements Connector {
   id: string;
   constructor(private cfg: CalDavConfig) {
@@ -30,7 +37,7 @@ export class CalDavConnector implements Connector {
       body: QUERY_BODY,
     });
     if (res.status < 200 || res.status >= 300) {
-      throw new Error(`CalDAV query failed: HTTP ${res.status}`);
+      throw new CalDavHttpError(res.status);
     }
     const out: AgendaEvent[] = [];
     for (const r of parseCalendarQuery(res.text)) {

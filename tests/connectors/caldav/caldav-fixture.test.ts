@@ -53,6 +53,11 @@ describe("local CalDAV fixture", () => {
     expect(fixture.events.has("/home/new.ics")).toBe(false);
   });
 
+  it("rejects with CalDavHttpError 404 for a calendar that does not exist", async () => {
+    const connector = new CalDavConnector({ user: "fixture", pass: "not-a-secret", calendarUrl: `${fixture.baseUrl}/gone/`, label: "fixture" });
+    await expect(connector.fetch()).rejects.toMatchObject({ status: 404, message: "CalDAV query failed: HTTP 404" });
+  });
+
   it("surfaces a network failure when the isolated fixture is unavailable", async () => {
     const connector = new CalDavConnector({ user: "fixture", pass: "not-a-secret", calendarUrl: fixture.calendarUrl, label: "fixture" });
     await fixture.close();
