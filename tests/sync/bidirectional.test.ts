@@ -569,6 +569,33 @@ describe("syncBidirectional across calendars", () => {
     expect((await fs.read(p))!).toContain("本地改的");
   });
 
+  it("creates a new event in its mapped calendar and clears target_calendar", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await fs.write(
+      p,
+      "# 2026-07\n\n## 新事\n- uid:: m1\n- title:: 新事\n- start:: 2026-07-15T10:00:00\n- target_calendar:: https://cal.example/work/\n",
+    );
+    const calls: PutCall[] = [];
+    const mapped = { calendars: [HOME, { ...WORK, category: "工作" }], defaultUrl: HOME.url };
+    await syncBidirectional(multiSource({ [HOME.url]: [], [WORK.url]: [] }, calls), mapped, store, () => {}, fast);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url.startsWith(WORK.url)).toBe(true);
+    const text = (await fs.read(p))!;
+    expect(text).toContain("href::");
+    expect(text).not.toContain("target_calendar::");
+  });
+
+  it("creates into the default calendar when nothing is mapped", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await fs.write(p, "# 2026-07\n\n## 新事\n- uid:: m2\n- title:: 新事\n- start:: 2026-07-15T10:00:00\n- category:: 工作\n");
+    const calls: PutCall[] = [];
+    await syncBidirectional(multiSource({ [HOME.url]: [], [WORK.url]: [] }, calls), TWO, store, () => {}, fast);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url.startsWith(HOME.url)).toBe(true);
+  });
+
   it("defers creates while a calendar fails, then creates exactly once", async () => {
     const fs = new InMemoryFileStore();
     const store = new MonthlyStore(fs, "Agenda");

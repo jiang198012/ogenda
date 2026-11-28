@@ -5,6 +5,7 @@ import { CalDavHttpError } from "../connectors/caldav/caldav-connector";
 import { SyncedCalendar } from "../settings/settings";
 import { planSync } from "./plan";
 import { calendarOf } from "./calendar-scope";
+import { createCalendarFor } from "./placement";
 import { calendarDisplayName, fetchAllCalendars } from "./multi-fetch";
 import { t } from "../i18n";
 
@@ -206,12 +207,12 @@ export async function syncBidirectional(
   const creates = toCreate.slice(0, Math.max(0, maxCreates));
   const createBacklog = toCreate.length - creates.length;
   for (const ev of creates) {
-    const url = resourceUrl(target.defaultUrl, ev.uid);
+    const url = resourceUrl(createCalendarFor(ev, target, fetched), ev.uid);
     await pace();
     try {
       const res = await putWith503Retry(url, eventToVCalendar(ev));
       if (isOk(res.status)) {
-        toApply.push(withBaseHash({ ...ev, origin: "synced", href: url, etag: res.etag }));
+        toApply.push(withBaseHash({ ...ev, origin: "synced", href: url, etag: res.etag, targetCalendar: undefined }));
         created++;
         await flushIfDue();
       } else {
