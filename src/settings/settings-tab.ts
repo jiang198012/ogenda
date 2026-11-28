@@ -4,7 +4,8 @@ import { buildTimezoneOptions } from "./timezone-options";
 import { t, setLanguage, resolveLanguage } from "../i18n";
 import { getDefaultCategory, getPredefinedCategories, REMINDER_OPTIONS } from "../agenda-panel/event-form-fields";
 import { TimeSegment, TIME_SEGMENT_COLORS } from "../agenda-panel/time-segments";
-import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, refreshFromDiscovery } from "./calendars";
+import { setCalendarChecked, setCalendarCategory, setCalendarColor, setDefaultCalendar, setManualDefaultUrl, refreshFromDiscovery } from "./calendars";
+import { categoryColorFor } from "../agenda-panel/colors";
 import { normalizeCalendarUrl } from "../sync/calendar-scope";
 import type { DiscoveredCalendar } from "../connectors/caldav/parse-calendar-list";
 
@@ -250,11 +251,11 @@ export class OgendaSettingTab extends PluginSettingTab {
       );
 
       // Discovered calendars first (they carry the fresh name), then saved ones not found this time.
-      const rows: { url: string; name: string }[] = this.discovered.map((c) => ({ url: c.url, name: c.name }));
+      const rows: { url: string; name: string; color?: string }[] = this.discovered.map((c) => ({ url: c.url, name: c.name, color: c.color }));
       for (const saved of s.icloudCalendars) {
         const key = normalizeCalendarUrl(saved.url);
         const i = rows.findIndex((r) => normalizeCalendarUrl(r.url) === key);
-        if (i < 0) rows.push({ url: saved.url, name: saved.name });
+        if (i < 0) rows.push({ url: saved.url, name: saved.name, color: saved.color });
         else if (rows[i].name === "") rows[i].name = saved.name;
       }
       if (rows.length) {
@@ -263,7 +264,38 @@ export class OgendaSettingTab extends PluginSettingTab {
         for (const row of labelled) {
           const key = normalizeCalendarUrl(row.url);
           const label = calendarLabel(row, labelled);
-          new Setting(containerEl).setName(label).addToggle((tg) => {
+          const rowSetting = new Setting(containerEl).setName(label);
+          const saved = s.icloudCalendars.find((c) => normalizeCalendarUrl(c.url) === key);
+          if (saved) {
+            rowSetting.addText((x) => {
+              x.setValue(saved.category).setPlaceholder(t("settings.icloud.category.placeholder"));
+              // Apply on blur/Enter only: a half-typed category must not remap the calendar.
+              x.inputEl.addEventListener("change", () => {
+                void (async () => {
+                  const value = x.inputEl.value;
+                  if (!setCalendarCategory(s, saved.url, value)) {
+                    new Notice(t("settings.icloud.category.duplicate", { name: value.trim() }));
+                    x.setValue(saved.category);
+                    return;
+                  }
+                  await this.plugin.saveSettings();
+                  this.plugin.refreshOpenPanels();
+                })();
+              });
+            });
+            rowSetting.addColorPicker((cp) => {
+              cp.setValue(saved.colorOverride ?? saved.color ?? categoryColorFor(saved.category));
+              cp.onChange(async (hex) => {
+                setCalendarColor(s, saved.url, hex);
+                await this.plugin.saveSettings();
+                this.plugin.refreshOpenPanels();
+              });
+            });
+            // ColorComponent exposes no element or setTooltip, so title the native input directly.
+            const colorInput = rowSetting.controlEl.querySelector<HTMLInputElement>('input[type="color"]');
+            if (colorInput) colorInput.title = t("settings.icloud.color.tooltip");
+          }
+          rowSetting.addToggle((tg) => {
             tg.setValue(s.icloudCalendars.some((c) => normalizeCalendarUrl(c.url) === key));
             tg.onChange(async (checked) => {
               setCalendarChecked(s, row, checked);
