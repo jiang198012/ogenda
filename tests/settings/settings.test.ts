@@ -19,6 +19,8 @@ describe("sanitizeSettings", () => {
       icloudUser: "me@icloud.com",
       icloudAppPassword: "abcd",
       icloudCalUrl: "https://p1-caldav.icloud.com/1/calendars/home/",
+      icloudCalendars: [{ url: "https://p1-caldav.icloud.com/1/calendars/home/", name: "" }],
+      icloudDefaultCalendarUrl: "https://p1-caldav.icloud.com/1/calendars/home/",
       syncProvider: "none",
       caldavUrl: "",
       caldavUser: "",

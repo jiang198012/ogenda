@@ -1,4 +1,11 @@
+import { sanitizeCalendarSettings } from "./calendars";
 import { TimeSegment, sanitizeSegment, defaultTimeSegments } from "../agenda-panel/time-segments";
+
+/** A checked iCloud calendar (url keeps the original string; compare via normalizeCalendarUrl). */
+export interface SyncedCalendar {
+  url: string;
+  name: string;
+}
 
 export interface OgendaSettings {
   storageFolder: string;
@@ -6,7 +13,11 @@ export interface OgendaSettings {
   // --- iCloud CalDAV (D0 spike) ---
   icloudUser: string;
   icloudAppPassword: string;
+  /** Mirrors icloudCalendars default; kept for the single-calendar sync path. */
   icloudCalUrl: string;
+  /** Only the checked calendars. */
+  icloudCalendars: SyncedCalendar[];
+  icloudDefaultCalendarUrl: string;
   syncProvider: "none" | "icloud" | "caldav" | "ics";
   caldavUrl: string;
   caldavUser: string;
@@ -31,6 +42,8 @@ export const DEFAULT_SETTINGS: OgendaSettings = {
   icloudUser: "",
   icloudAppPassword: "",
   icloudCalUrl: "",
+  icloudCalendars: [],
+  icloudDefaultCalendarUrl: "",
   syncProvider: "none",
   caldavUrl: "",
   caldavUser: "",
@@ -51,12 +64,19 @@ export function sanitizeSettings(raw: unknown): OgendaSettings {
   const lang = (v: unknown): "auto" | "zh" | "en" => (v === "zh" || v === "en" ? v : "auto");
   const provider = (v: unknown): OgendaSettings["syncProvider"] =>
     v === "icloud" || v === "caldav" || v === "ics" ? v : "none";
+  const cal = sanitizeCalendarSettings(
+    r.icloudCalendars,
+    r.icloudDefaultCalendarUrl,
+    str(r.icloudCalUrl, DEFAULT_SETTINGS.icloudCalUrl),
+  );
   return {
     storageFolder: str(r.storageFolder, DEFAULT_SETTINGS.storageFolder),
     syncOnStartup: bool(r.syncOnStartup, DEFAULT_SETTINGS.syncOnStartup),
     icloudUser: str(r.icloudUser, DEFAULT_SETTINGS.icloudUser),
     icloudAppPassword: str(r.icloudAppPassword, DEFAULT_SETTINGS.icloudAppPassword),
-    icloudCalUrl: str(r.icloudCalUrl, DEFAULT_SETTINGS.icloudCalUrl),
+    icloudCalUrl: cal.icloudCalUrl,
+    icloudCalendars: cal.icloudCalendars,
+    icloudDefaultCalendarUrl: cal.icloudDefaultCalendarUrl,
     syncProvider: provider(r.syncProvider),
     caldavUrl: str(r.caldavUrl, ""),
     caldavUser: str(r.caldavUser, ""),
