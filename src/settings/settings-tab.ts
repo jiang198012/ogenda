@@ -20,6 +20,14 @@ function calendarLabel(cal: DiscoveredCalendar, all: DiscoveredCalendar[]): stri
   return `${cal.name} (${id})`;
 }
 
+/** Saved calendars may have an empty name (legacy/manual URL); label them by the URL's last segment. */
+function withNameFallback(cals: SyncedCalendar[]): SyncedCalendar[] {
+  return cals.map((r) => ({
+    url: r.url,
+    name: r.name || (r.url.replace(/\/$/, "").split("/").pop() ?? r.url),
+  }));
+}
+
 /** Adds an eye button that toggles the field between hidden and readable. */
 function addPasswordToggle(setting: Setting, input: HTMLInputElement): void {
   setting.addExtraButton((b) => {
@@ -251,10 +259,7 @@ export class OgendaSettingTab extends PluginSettingTab {
       }
       if (rows.length) {
         new Setting(containerEl).setDesc(t("settings.icloud.calendars.desc"));
-        const labelled = rows.map((r) => ({
-          url: r.url,
-          name: r.name || (r.url.replace(/\/$/, "").split("/").pop() ?? r.url),
-        }));
+        const labelled = withNameFallback(rows);
         for (const row of labelled) {
           const key = normalizeCalendarUrl(row.url);
           const label = calendarLabel(row, labelled);
@@ -274,7 +279,8 @@ export class OgendaSettingTab extends PluginSettingTab {
           .setName(t("settings.icloud.default.name"))
           .setDesc(t("settings.icloud.default.desc"))
           .addDropdown((d) => {
-            for (const c of s.icloudCalendars) d.addOption(c.url, calendarLabel(c, s.icloudCalendars));
+            const named = withNameFallback(s.icloudCalendars);
+            for (const c of named) d.addOption(c.url, calendarLabel(c, named));
             d.setValue(s.icloudDefaultCalendarUrl);
             d.onChange(async (v) => {
               setDefaultCalendar(s, v);
