@@ -157,7 +157,7 @@ export function planSync(
     const target = l.fields["target_calendar"];
     const toCal = target ? scope.calendarOf(target) : undefined;
     const fromCal = scope.calendarOf(s.href ?? "");
-    const wantsMove = toCal !== undefined && toCal !== fromCal;
+    const wantsMove = toCal !== undefined && fromCal !== undefined && toCal !== fromCal;
 
     if (localChanged && serverChanged) {
       conflicts.push({ uid: l.uid, local: l, server: s });
@@ -171,7 +171,7 @@ export function planSync(
       }
       if (wantsMove) {
         const ev = fieldsToEvent(l.fields);
-        if (hasParticipants(ev) && !policy.attendeeMoveAllowed) {
+        if ((hasParticipants(ev) || hasParticipants(s)) && !policy.attendeeMoveAllowed) {
           blockedMoves.push(ev);
         } else if (scope.fetched.has(toCal)) {
           move.push({ event: ev, fromHref: s.href ?? "", etag: s.etag ?? "", toCalendar: toCal });

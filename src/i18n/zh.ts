@@ -232,7 +232,7 @@ export const zh: Record<string, string> = {
   "sync.deleteFailed": "删除失败({uid}):HTTP {status}",
   "sync.deleteFailedNet": "删除失败({uid}):{msg}",
   "sync.moved": "已把 {count} 个事件移到新日历",
-  "sync.moveSkipped": "未移动({title}):服务器版本已变,下次同步重试",
+  "sync.moveSkipped": "未移动({title}):服务器版本已变或目标日历已有同名事件,下次同步重试",
   "sync.moveFailed": "移动失败({title}):HTTP {status},下次同步重试",
   "sync.moveFailedNet": "移动失败({title}):{msg},下次同步重试",
   "sync.moveBlocked": "带参与者的事件不会换日历,已忽略:{titles}。请在 Apple 日历里更换",

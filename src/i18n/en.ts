@@ -232,7 +232,7 @@ export const en: Record<string, string> = {
   "sync.deleteFailed": "Delete failed ({uid}): HTTP {status}",
   "sync.deleteFailedNet": "Delete failed ({uid}): {msg}",
   "sync.moved": "Moved {count} event(s) to another calendar",
-  "sync.moveSkipped": "Not moved ({title}): the server copy changed, will retry next sync",
+  "sync.moveSkipped": "Not moved ({title}): the server copy changed or the target calendar already has an event with that name, will retry next sync",
   "sync.moveFailed": "Move failed ({title}): HTTP {status}, will retry next sync",
   "sync.moveFailedNet": "Move failed ({title}): {msg}, will retry next sync",
   "sync.moveBlocked": "Events with attendees are not moved between calendars and were ignored: {titles}. Change the calendar in Apple Calendar",

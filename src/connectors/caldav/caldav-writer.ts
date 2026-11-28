@@ -42,8 +42,9 @@ export class CalDavWriter {
     try {
       const got = await davRequest({ url: destination, method: "GET", user, pass });
       if (got.status >= 200 && got.status < 300 && got.etag) return { status: res.status, etag: got.etag };
-    } catch {
+    } catch (e) {
       // the move already succeeded; a missing etag only costs one extra pull next round
+      console.warn(`[ogenda] etag lookup after MOVE failed for ${destination}`, e);
     }
     return { status: res.status };
   }

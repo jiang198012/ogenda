@@ -890,5 +890,33 @@ describe("syncBidirectional across calendars", () => {
     expect(moves).toEqual([]);
     expect(msgs.filter((m) => m.includes("工作的事") && m.includes("参与者"))).toHaveLength(1);
     expect(summary.moveBlocked).toBe(1);
+    // the ignored request is removed from the note, everything else stays
+    const note = (await fs.read(p))!;
+    expect(note).not.toContain("target_calendar::");
+    expect(note).toContain("attendees::");
+    expect(note).toContain(`- href:: ${WORK.url}w.ics`);
+    // and a second round stays quiet
+    const msgs2: string[] = [];
+    const summary2 = await syncBidirectional(multiSource(byUrl(withGuest), [], moves), THREE, store, (m) => msgs2.push(m), deny);
+    expect(summary2.moveBlocked).toBe(0);
+    expect(msgs2.filter((m) => m.includes("参与者"))).toHaveLength(0);
+  });
+
+  it("keeps target_calendar and base_hash when the blocked event's edit push failed", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const withGuest = mkSynced({ uid: "w@x", title: "工作的事", href: `${WORK.url}w.ics`, attendees: ["a@x"] });
+    await syncBidirectional(multiSource(byUrl(withGuest)), THREE, store, () => {}, deny);
+    await addTarget(fs, HEALTH.url);
+    await fs.write(p, (await fs.read(p))!.replace(/工作的事/g, "改过的工作"));
+    const baseHash = (t: string) => t.match(/- base_hash:: (.*)/)?.[1];
+    const before = baseHash((await fs.read(p))!);
+    expect(before).toBeDefined();
+    const moves: MoveCall[] = [];
+    await syncBidirectional(multiSource(byUrl(withGuest), [], moves, undefined, { status: 412 }), THREE, store, () => {}, deny);
+    const note = (await fs.read(p))!;
+    expect(moves).toEqual([]);
+    expect(note).toContain(`target_calendar:: ${HEALTH.url}`);
+    expect(baseHash(note)).toBe(before);
   });
 });

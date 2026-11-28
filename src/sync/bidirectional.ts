@@ -243,6 +243,13 @@ export async function syncBidirectional(
   }
   if (plan.blockedMoves.length) {
     notify(t("sync.moveBlocked", { titles: plan.blockedMoves.map((e) => e.title).join("、") }));
+    // Tell the user once, then drop the ignored request. No withBaseHash: target_calendar is not
+    // hashed, and rehashing would mark an unpushed local edit as synced.
+    for (const ev of plan.blockedMoves) {
+      if (pushFailed.has(ev.uid)) continue;
+      const latest = [...toApply].reverse().find((e) => e.uid === ev.uid) ?? ev;
+      toApply.push({ ...latest, targetCalendar: undefined });
+    }
   }
   if (moved > 0) notify(t("sync.moved", { count: moved }));
 

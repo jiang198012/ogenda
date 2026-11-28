@@ -366,4 +366,15 @@ describe("planSync cross-calendar moves", () => {
     expect(planSync([sv], [l], {}, scope(), deny).move).toEqual([]);
     expect(planSync([sv], [l], {}, scope(), allow).move).toHaveLength(1);
   });
+  it("blocks a move when only the server copy has participants", () => {
+    const l = mkLocal({ ...s, targetCalendar: HEALTH });
+    const sv = { ...s, etag: '"e2"', attendees: ["a@x"] };
+    const plan = planSync([sv], [l], {}, scope(), deny);
+    expect(plan.blockedMoves.map((e) => e.uid)).toEqual(["a@x"]);
+    expect(plan.move).toEqual([]);
+  });
+  it("never plans a move when the server copy is under no checked calendar", () => {
+    const sv = { ...s, href: "https://h/gone/a.ics" };
+    expect(planSync([sv], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), allow).move).toEqual([]);
+  });
 });
