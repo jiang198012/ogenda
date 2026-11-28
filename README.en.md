@@ -119,12 +119,12 @@ After entering your Apple ID and app-specific password in settings, click the **
 
 ### Calendar-to-category mapping
 
-Each checked calendar row has a **category** text box (defaults to the calendar's name; duplicates across calendars are refused) and a **color** picker (defaults to the iCloud calendar's color).
+Each checked calendar row has a **category** text box (defaults to the calendar's name; duplicates across calendars are refused; calendars already checked before upgrading start with an empty category and need one filled in) and a **color** picker (defaults to the iCloud calendar's color).
 
 - Events show the category and color of the calendar they live in, unless the event has its own category.
 - In the event form, calendar categories appear as colored chips. Pick another calendar's category and save, and the next sync moves the event to that calendar (WebDAV MOVE), leaving exactly one copy on the server.
 - New events go to the calendar mapped to their category; the default calendar only receives new events whose category maps to no calendar.
-- Events with participants (organizer or attendees) are not moved: their calendar chips are locked with a hint in the form, and sync shows a notice. Change the calendar of such events in Apple Calendar.
+- Events with participants (organizer or attendees) are not moved: the chips of other calendars are locked with a hint in the form; sync shows the notice once and then removes the note's `target_calendar`. Change the calendar of such events in Apple Calendar.
 
 ## What's New
 
