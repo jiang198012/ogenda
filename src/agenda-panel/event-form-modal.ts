@@ -28,6 +28,7 @@ import {
   initialCategory,
   lockedHrefFor,
   resolveCategoryField,
+  uncheckedHrefFor,
 } from "./event-form-fields";
 import { RRULE_PRESETS, presetForRrule, isValidRrule } from "./recurrence";
 import { t } from "../i18n";
@@ -68,6 +69,8 @@ export class EventFormModal extends Modal {
     private overrideOccurrence: EventOccurrence | null = null,
     private prefillEnd?: string,
     private prefillTitle?: string,
+    /** 已勾选同步的日历;给出时,所在日历未勾选的已同步事件不能在表单里换日历。 */
+    private checkedCalendarUrls?: string[],
   ) {
     super(app);
     this.initialCategoryValue = initialCategory(existing, defaultCategory, calendars);
@@ -186,10 +189,11 @@ export class EventFormModal extends Modal {
     const catChips = catRow.controlEl.createDiv({ cls: "ogenda-form-cat-chips" });
     const catInput = catRow.controlEl.createEl("input", { type: "text", cls: "ogenda-form-cat-input" });
 
-    const lockedHref = this.overrideOccurrence ? undefined : lockedHrefFor(this.existing, MOVE_POLICY);
+    const lockedHref = this.lockedHref();
     const chipList = categoryChips(getPredefinedCategories().map((p) => p.value), this.calendars, lockedHref);
     if (chipList.some((c) => c.disabled)) {
-      catRow.controlEl.createDiv({ cls: "ogenda-form-cat-locked", text: t("form.category.locked") });
+      const hint = lockedHrefFor(this.existing, MOVE_POLICY) ? "form.category.locked" : "form.category.lockedUnchecked";
+      catRow.controlEl.createDiv({ cls: "ogenda-form-cat-locked", text: t(hint) });
     }
     const renderChips = () => {
       catChips.empty();
@@ -509,12 +513,21 @@ export class EventFormModal extends Modal {
             this.initialCategoryValue,
             this.existing,
             this.calendars,
-            lockedHrefFor(this.existing, MOVE_POLICY),
+            this.lockedHref(),
             this.categoryTouched,
           ),
         );
     this.close();
     this.onSubmit(event);
+  }
+
+  /** 不能在表单里换日历时返回事件的 href:带参与者且策略不允许,或所在日历未勾选。 */
+  private lockedHref(): string | undefined {
+    if (this.overrideOccurrence) return undefined;
+    return (
+      lockedHrefFor(this.existing, MOVE_POLICY) ??
+      (this.checkedCalendarUrls ? uncheckedHrefFor(this.existing, this.checkedCalendarUrls) : undefined)
+    );
   }
 
   onClose(): void {

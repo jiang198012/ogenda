@@ -329,6 +329,12 @@ export function lockedHrefFor(existing: AgendaEvent | null, policy: MovePolicy):
   return existing.href;
 }
 
+/** 有 href、但所在日历不在已勾选列表里时返回 existing.href:服务器那份拉不到,换日历不会生效。 */
+export function uncheckedHrefFor(existing: AgendaEvent | null, checkedUrls: string[]): string | undefined {
+  if (!existing?.href || calendarOf(existing.href, checkedUrls) !== undefined) return undefined;
+  return existing.href;
+}
+
 export function resolveCategoryField(
   typed: string,
   initial: string,

@@ -138,6 +138,7 @@ export async function syncBidirectional(
     // a temporarily failed calendar may hold any "missing" uid: judge no server deletions this round
     // (a missing calendar has no events, so it doesn't block the judgement)
     judgeDeletions: failed.length === 0,
+    gone: new Set(missing.map((m) => m.calendar.url)),
   }, opts.movePolicy ?? MOVE_POLICY);
 
   // Adopted events already carry the SERVER event's baseHash from planSync — never re-hash them.
@@ -183,6 +184,13 @@ export async function syncBidirectional(
   let created = 0;
   let moved = 0;
   const pushFailed = new Set<string>();
+  // Drops a move request that can't succeed (the caller tells the user once). No withBaseHash:
+  // target_calendar is not hashed, and rehashing would mark an unpushed local edit as synced.
+  const dropMoveRequest = (ev: AgendaEvent): void => {
+    if (pushFailed.has(ev.uid)) return;
+    const latest = [...toApply].reverse().find((e) => e.uid === ev.uid) ?? ev;
+    toApply.push({ ...latest, targetCalendar: undefined });
+  };
 
   for (const ev of plan.pushUpdate) {
     // planSync only puts events with hasHref === true into pushUpdate, so href is always set here.
@@ -229,6 +237,10 @@ export async function syncBidirectional(
         await flushIfDue();
       } else if (res.status === 412) {
         notify(t("sync.moveSkipped", { title: m.event.title }));
+      } else if (res.status === 404 || res.status === 410) {
+        // the event or the target calendar is gone: retrying would fail every round
+        notify(t("sync.moveGone", { title: m.event.title, status: res.status }));
+        dropMoveRequest(m.event);
       } else {
         notify(t("sync.moveFailed", { title: m.event.title, status: res.status }));
         console.error(`[ogenda] move failed for ${m.event.uid} (${m.event.title}): HTTP ${res.status}`, {
@@ -241,15 +253,16 @@ export async function syncBidirectional(
       console.error(`[ogenda] move threw for ${m.event.uid} (${m.event.title})`, e);
     }
   }
-  if (plan.blockedMoves.length) {
-    notify(t("sync.moveBlocked", { titles: plan.blockedMoves.map((e) => e.title).join("、") }));
-    // Tell the user once, then drop the ignored request. No withBaseHash: target_calendar is not
-    // hashed, and rehashing would mark an unpushed local edit as synced.
-    for (const ev of plan.blockedMoves) {
-      if (pushFailed.has(ev.uid)) continue;
-      const latest = [...toApply].reverse().find((e) => e.uid === ev.uid) ?? ev;
-      toApply.push({ ...latest, targetCalendar: undefined });
-    }
+  // Requests that can never be carried out: tell the user once, then drop them.
+  const unmovable: [AgendaEvent[], string][] = [
+    [plan.blockedMoves, "sync.moveBlocked"],
+    [plan.moveSourceUnchecked, "sync.moveSourceUnchecked"],
+    [plan.moveTargetGone, "sync.moveTargetGone"],
+  ];
+  for (const [events, key] of unmovable) {
+    if (!events.length) continue;
+    notify(t(key, { titles: events.map((e) => e.title).join("、") }));
+    events.forEach(dropMoveRequest);
   }
   if (moved > 0) notify(t("sync.moved", { count: moved }));
 

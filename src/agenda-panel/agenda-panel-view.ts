@@ -48,6 +48,7 @@ export class AgendaPanelView extends ItemView {
     private getSegments: () => TimeSegment[],
     private getSyncStatus: () => SyncStatus = () => "idle",
     private getCalendarCategories: () => CalendarCategory[] = () => [],
+    private getCheckedCalendarUrls: () => string[] = () => [],
   ) {
     super(leaf);
     this.anchor = this.safeToday();
@@ -208,6 +209,10 @@ export class AgendaPanelView extends ItemView {
       () => void openEventSource(this.app, this.getFolder(), event),
       () => this.confirmDelete(event),
       this.getDefaultReminder(),
+      null,
+      undefined,
+      undefined,
+      this.getCheckedCalendarUrls(),
     ).open();
   }
 

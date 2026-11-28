@@ -27,7 +27,7 @@ import {
   joinReminderInputs,
 } from "../../src/agenda-panel/event-form-fields";
 import { setLanguage } from "../../src/i18n";
-import { categoryChips, initialCategory, lockedHrefFor, resolveCategoryField } from "../../src/agenda-panel/event-form-fields";
+import { categoryChips, initialCategory, lockedHrefFor, resolveCategoryField, uncheckedHrefFor } from "../../src/agenda-panel/event-form-fields";
 import { categoryColorFor } from "../../src/agenda-panel/colors";
 
 const blankFields = (): RawFormFields => ({
@@ -473,6 +473,22 @@ describe("lockedHrefFor", () => {
     expect(lockedHrefFor(synced(), { attendeeMoveAllowed: false })).toBeUndefined();
     expect(lockedHrefFor(synced({ attendees: ["a@x"], href: undefined }), { attendeeMoveAllowed: false })).toBeUndefined();
     expect(lockedHrefFor(null, { attendeeMoveAllowed: false })).toBeUndefined();
+  });
+});
+
+describe("uncheckedHrefFor", () => {
+  const checked = [WORK.url, HEALTH.url];
+  it("returns the href of a synced event whose calendar is not checked", () => {
+    expect(uncheckedHrefFor(synced({ href: "https://h/old/a.ics" }), checked)).toBe("https://h/old/a.ics");
+    expect(uncheckedHrefFor(synced(), checked)).toBeUndefined();
+    expect(uncheckedHrefFor(synced({ href: undefined }), checked)).toBeUndefined();
+    expect(uncheckedHrefFor(null, checked)).toBeUndefined();
+  });
+  it("locks every calendar chip, and a typed calendar category stays plain text", () => {
+    const href = uncheckedHrefFor(synced({ href: "https://h/old/a.ics" }), checked);
+    expect(categoryChips(["个人"], [WORK, HEALTH], href).map((c) => c.disabled)).toEqual([false, true, true]);
+    const ev = { category: undefined, targetCalendar: undefined, href: "https://h/old/a.ics" };
+    expect(resolveCategoryField("Health", "", ev, [WORK, HEALTH], href, true)).toEqual({ category: "Health", targetCalendar: undefined });
   });
 });
 

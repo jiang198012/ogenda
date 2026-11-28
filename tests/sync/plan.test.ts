@@ -377,4 +377,23 @@ describe("planSync cross-calendar moves", () => {
     const sv = { ...s, href: "https://h/gone/a.ics" };
     expect(planSync([sv], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), allow).move).toEqual([]);
   });
+  it("flags a move request whose event sits in an unchecked calendar", () => {
+    const plan = planSync([], [mkLocal({ ...s, href: "https://h/old/a.ics", targetCalendar: HEALTH })], {}, scope(), allow);
+    expect(plan.moveSourceUnchecked.map((e) => [e.uid, e.targetCalendar])).toEqual([["a@x", HEALTH]]);
+    expect(plan.move).toEqual([]);
+  });
+  it("does not flag a checked calendar that just wasn't fetched, no request, or an unchecked target", () => {
+    expect(planSync([], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope([HOME, HEALTH]), allow).moveSourceUnchecked).toEqual([]);
+    for (const t of [undefined, "https://h/older/"]) {
+      const l = mkLocal({ ...s, href: "https://h/old/a.ics", targetCalendar: t });
+      expect(planSync([], [l], {}, scope(), allow).moveSourceUnchecked).toEqual([]);
+    }
+  });
+  it("flags a move to a calendar the server reported gone, and keeps waiting on one that just failed", () => {
+    const l = mkLocal({ ...s, targetCalendar: HEALTH });
+    const plan = planSync([s], [l], {}, { ...scope([HOME, WORK]), gone: new Set([HEALTH]) }, allow);
+    expect(plan.moveTargetGone.map((e) => [e.uid, e.targetCalendar])).toEqual([["a@x", HEALTH]]);
+    expect(plan.move).toEqual([]);
+    expect(planSync([s], [l], {}, scope([HOME, WORK]), allow).moveTargetGone).toEqual([]);
+  });
 });

@@ -862,6 +862,73 @@ describe("syncBidirectional across calendars", () => {
     }
   });
 
+  it("drops target_calendar when MOVE says the event or the target is gone (404/410)", async () => {
+    for (const status of [404, 410]) {
+      const { fs, msgs, summary } = await moveRound({ moveStatus: { status } });
+      const note = (await fs.read(p))!;
+      expect(note).not.toContain("target_calendar::");
+      expect(note).toContain(`- href:: ${WORK.url}w.ics`);
+      expect(msgs.filter((m) => m.includes("工作的事") && m.includes(String(status)) && m.includes("已取消"))).toHaveLength(1);
+      expect(summary.moved).toBe(0);
+    }
+  });
+
+  it("tells once and drops target_calendar when the event's own calendar is unchecked", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource(byUrl()), THREE, store, () => {}, allow);
+    await addTarget(fs, HEALTH.url);
+    await fs.write(p, (await fs.read(p))!.replace(/工作的事/g, "改过的工作"));
+    const baseHash = (t: string) => t.match(/- uid:: w@x[\s\S]*?- base_hash:: (.*)/)?.[1];
+    const before = baseHash((await fs.read(p))!);
+    expect(before).toBeDefined();
+    const withoutWork = { calendars: [HOME, HEALTH], defaultUrl: HOME.url };
+    const moves: MoveCall[] = [];
+    const src = multiSource({ [HOME.url]: [homeEv], [HEALTH.url]: [] }, [], moves);
+    const msgs: string[] = [];
+    await syncBidirectional(src, withoutWork, store, (m) => msgs.push(m), allow);
+    expect(moves).toEqual([]);
+    expect(msgs.filter((m) => m.includes("改过的工作") && m.includes("未勾选"))).toHaveLength(1);
+    const note = (await fs.read(p))!;
+    expect(note).not.toContain("target_calendar::");
+    expect(note).toContain(`- href:: ${WORK.url}w.ics`);
+    expect(baseHash(note)).toBe(before);
+    const msgs2: string[] = [];
+    await syncBidirectional(src, withoutWork, store, (m) => msgs2.push(m), allow);
+    expect(msgs2.filter((m) => m.includes("未勾选"))).toHaveLength(0);
+  });
+
+  it("tells once and drops target_calendar when the server says the target calendar is gone", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource(byUrl()), THREE, store, () => {}, allow);
+    await addTarget(fs, HEALTH.url);
+    const moves: MoveCall[] = [];
+    const src = multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv], [HEALTH.url]: new CalDavHttpError(404) }, [], moves);
+    const msgs: string[] = [];
+    await syncBidirectional(src, THREE, store, (m) => msgs.push(m), allow);
+    expect(moves).toEqual([]);
+    expect(msgs.filter((m) => m.includes("工作的事") && m.includes("已取消"))).toHaveLength(1);
+    const note = (await fs.read(p))!;
+    expect(note).not.toContain("target_calendar::");
+    expect(note).toContain(`- href:: ${WORK.url}w.ics`);
+    const msgs2: string[] = [];
+    await syncBidirectional(src, THREE, store, (m) => msgs2.push(m), allow);
+    expect(msgs2.filter((m) => m.includes("工作的事"))).toHaveLength(0);
+  });
+
+  it("keeps target_calendar while the target calendar only fails temporarily", async () => {
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    await syncBidirectional(multiSource(byUrl()), THREE, store, () => {}, allow);
+    await addTarget(fs, HEALTH.url);
+    const msgs: string[] = [];
+    const src = multiSource({ [HOME.url]: [homeEv], [WORK.url]: [workEv], [HEALTH.url]: new Error("timeout") });
+    await syncBidirectional(src, THREE, store, (m) => msgs.push(m), allow);
+    expect((await fs.read(p))!).toContain(`target_calendar:: ${HEALTH.url}`);
+    expect(msgs.filter((m) => m.includes("工作的事"))).toHaveLength(0);
+  });
+
   it("pushes the edit before moving and moves with the new etag", async () => {
     const { fs, moves, calls } = await moveRound({ edit: true, putStatus: { status: 204, etag: '"e2"' } });
     expect(calls).toHaveLength(1);

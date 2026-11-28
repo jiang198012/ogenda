@@ -40,6 +40,10 @@ export interface SyncPlan {
   move: PlannedMove[];
   /** 带参与者、target_calendar 指向另一个勾选日历,但 policy 不允许移动的事件。 */
   blockedMoves: AgendaEvent[];
+  /** target_calendar 指向勾选日历,但事件本身所在的日历没勾选:服务器那份拉不到,永远移不了。 */
+  moveSourceUnchecked: AgendaEvent[];
+  /** target_calendar 指向的日历本轮被服务器报 404/410。 */
+  moveTargetGone: AgendaEvent[];
 }
 
 export interface PlanScope {
@@ -49,6 +53,8 @@ export interface PlanScope {
   fetched: ReadonlySet<string>;
   /** 本轮有日历临时失败时为 false:整轮不标记服务器已删。 */
   judgeDeletions: boolean;
+  /** 本轮被服务器报 404/410 的日历,字符串与 calendarOf 的返回值同一套。 */
+  gone?: ReadonlySet<string>;
 }
 
 /** 单日历的旧行为:所有 href 都属于同一个已拉取的日历。 */
@@ -122,6 +128,8 @@ export function planSync(
   const carryTracked: Record<string, { href: string; etag: string }> = {};
   const move: PlannedMove[] = [];
   const blockedMoves: AgendaEvent[] = [];
+  const moveSourceUnchecked: AgendaEvent[] = [];
+  const moveTargetGone: AgendaEvent[] = [];
 
   for (const l of local) {
     if (!l.hasHref) {
@@ -144,7 +152,18 @@ export function planSync(
       continue;
     }
     const s = serverByUid.get(l.uid);
-    if (!s) continue; // previously synced, but this fetch has no matching uid — not a D2 concern
+    // Cross-calendar move request: target_calendar names a checked calendar other than the one
+    // the server copy lives in now.
+    const target = l.fields["target_calendar"];
+    const toCal = target ? scope.calendarOf(target) : undefined;
+    if (!s) {
+      // previously synced, but this fetch has no matching uid — not a D2 concern. A move request is,
+      // when the event's own calendar isn't checked: its server copy will never be fetched.
+      if (toCal !== undefined && scope.calendarOf(l.fields["href"] ?? "") === undefined) {
+        moveSourceUnchecked.push(fieldsToEvent(l.fields));
+      }
+      continue;
+    }
 
     const localChanged = hashEvent(fieldsToEvent(l.fields)) !== (l.fields["base_hash"] ?? "");
     // Moved to another calendar on the server counts as a change; compare calendars, not raw
@@ -152,10 +171,6 @@ export function planSync(
     const serverChanged =
       s.etag !== l.fields["etag"] || scope.calendarOf(l.fields["href"] ?? "") !== scope.calendarOf(s.href ?? "");
 
-    // Cross-calendar move request: target_calendar names a checked calendar other than the one
-    // the server copy lives in now.
-    const target = l.fields["target_calendar"];
-    const toCal = target ? scope.calendarOf(target) : undefined;
     const fromCal = scope.calendarOf(s.href ?? "");
     const wantsMove = toCal !== undefined && fromCal !== undefined && toCal !== fromCal;
 
@@ -175,6 +190,8 @@ export function planSync(
           blockedMoves.push(ev);
         } else if (scope.fetched.has(toCal)) {
           move.push({ event: ev, fromHref: s.href ?? "", etag: s.etag ?? "", toCalendar: toCal });
+        } else if (scope.gone?.has(toCal)) {
+          moveTargetGone.push(ev);
         }
       }
     }
@@ -213,5 +230,5 @@ export function planSync(
   const deletedRemoteUids = new Set(deleteRemote.map((d) => d.uid));
   const reconciledApplyServer = applyServer.filter((s) => !deletedRemoteUids.has(s.uid));
 
-  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted, carryTracked, move, blockedMoves };
+  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted, carryTracked, move, blockedMoves, moveSourceUnchecked, moveTargetGone };
 }

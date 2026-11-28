@@ -123,6 +123,7 @@ export default class OgendaPlugin extends Plugin {
           () => this.settings.timeSegments,
           () => this.syncStatus,
           () => calendarCategories(this.settings),
+          () => (this.settings.syncProvider === "icloud" ? this.settings.icloudCalendars.map((c) => c.url) : []),
         ),
     );
     this.addCommand({
