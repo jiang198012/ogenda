@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { AgendaEvent, eventToFields, hashEvent } from "../../src/core/event";
 import { LocalEvent } from "../../src/store/monthly-store";
-import { planSync, fieldsToEvent } from "../../src/sync/plan";
+import { planSync, fieldsToEvent, PlanScope } from "../../src/sync/plan";
 
 const serverEvent = (o: Partial<AgendaEvent> = {}): AgendaEvent => ({
   uid: "a@x",
@@ -245,5 +245,54 @@ describe("fieldsToEvent — extended synced fields", () => {
     expect(plan.pushUpdate).toEqual([]);
     expect(plan.applyServer).toEqual([]);
     expect(plan.conflicts).toEqual([]);
+  });
+});
+
+describe("planSync with a multi-calendar scope", () => {
+  const HOME = "https://h/home/";
+  const WORK = "https://h/work/";
+  const scope = (fetched: string[], judgeDeletions = true): PlanScope => ({
+    calendarOf: (h) => [HOME, WORK].find((c) => h.startsWith(c)),
+    fetched: new Set(fetched),
+    judgeDeletions,
+  });
+  const inHome = serverEvent({ href: `${HOME}a.ics` });
+  const tracked = { "a@x": { href: `${HOME}a.ics`, etag: '"e1"' } };
+
+  it("treats a uid that moved to another calendar on the server as a server change", () => {
+    const moved = serverEvent({ href: `${WORK}a.ics` }); // 同 etag,只是换了日历
+    expect(planSync([moved], [mkLocal(inHome)], tracked, scope([HOME, WORK])).applyServer).toEqual([moved]);
+    const edited = mkLocal(inHome);
+    edited.fields.title = "本地改的";
+    expect(planSync([moved], [edited], tracked, scope([HOME, WORK])).conflicts).toHaveLength(1);
+  });
+
+  it("skips server-deletion marking and carries the ledger entry when a calendar failed", () => {
+    const plan = planSync([], [mkLocal(inHome)], tracked, scope([WORK], false));
+    expect(plan.markServerDeleted).toEqual([]);
+    expect(plan.carryTracked).toEqual(tracked);
+  });
+
+  it("carries the entry of a calendar that was not fetched even when deletions are judged", () => {
+    const plan = planSync([], [mkLocal(inHome)], tracked, scope([WORK], true));
+    expect(plan.markServerDeleted).toEqual([]);
+    expect(plan.carryTracked).toEqual(tracked);
+  });
+
+  it("drops ledger entries whose calendar is no longer checked, without marking", () => {
+    const old = serverEvent({ href: "https://h/old/a.ics" });
+    const plan = planSync([], [mkLocal(old)], { "a@x": { href: old.href!, etag: '"e1"' } }, scope([HOME, WORK]));
+    expect(plan.markServerDeleted).toEqual([]);
+    expect(plan.carryTracked).toEqual({});
+  });
+
+  it("still marks server-deleted when every calendar fetched and the uid is gone", () => {
+    expect(planSync([], [mkLocal(inHome)], tracked, scope([HOME, WORK])).markServerDeleted).toHaveLength(1);
+  });
+
+  it("deletes remotely using the server copy found in any fetched calendar", () => {
+    const moved = serverEvent({ href: `${WORK}a.ics`, etag: '"e9"' });
+    const plan = planSync([moved], [], tracked, scope([HOME, WORK], false));
+    expect(plan.deleteRemote).toEqual([{ uid: "a@x", href: `${WORK}a.ics`, etag: '"e9"' }]);
   });
 });

@@ -20,7 +20,25 @@ export interface SyncPlan {
   conflicts: SyncConflict[];
   deleteRemote: { uid: string; href: string; etag: string }[];
   markServerDeleted: AgendaEvent[];
+  /** Ledger entries to keep as-is this round: their calendar wasn't fetched, so we can't judge them. */
+  carryTracked: Record<string, { href: string; etag: string }>;
 }
+
+export interface PlanScope {
+  /** href 所属的已勾选日历(原始 URL 串);不属于任何已勾选日历时返回 undefined。 */
+  calendarOf(href: string): string | undefined;
+  /** 本轮拉取成功的日历,字符串与 calendarOf 的返回值同一套。 */
+  fetched: ReadonlySet<string>;
+  /** 本轮有日历临时失败时为 false:整轮不标记服务器已删。 */
+  judgeDeletions: boolean;
+}
+
+/** 单日历的旧行为:所有 href 都属于同一个已拉取的日历。 */
+export const SINGLE_CALENDAR_SCOPE: PlanScope = {
+  calendarOf: () => "*",
+  fetched: new Set(["*"]),
+  judgeDeletions: true,
+};
 
 /** Reconstructs the calendar-writable fields (+ sync metadata) of an AgendaEvent from a monthly-doc block. */
 export function fieldsToEvent(fields: Record<string, string>): AgendaEvent {
@@ -67,7 +85,8 @@ export function fieldsToEvent(fields: Record<string, string>): AgendaEvent {
 export function planSync(
   server: AgendaEvent[],
   local: LocalEvent[],
-  tracked: Record<string, { href: string; etag: string }> = {}
+  tracked: Record<string, { href: string; etag: string }> = {},
+  scope: PlanScope = SINGLE_CALENDAR_SCOPE
 ): SyncPlan {
   const serverByUid = new Map(server.map((s) => [s.uid, s]));
   const localUids = new Set(local.map((l) => l.uid));
@@ -80,6 +99,7 @@ export function planSync(
   const conflicts: SyncConflict[] = [];
   const deleteRemote: { uid: string; href: string; etag: string }[] = [];
   const markServerDeleted: AgendaEvent[] = [];
+  const carryTracked: Record<string, { href: string; etag: string }> = {};
 
   for (const l of local) {
     if (!l.hasHref) {
@@ -105,7 +125,10 @@ export function planSync(
     if (!s) continue; // previously synced, but this fetch has no matching uid — not a D2 concern
 
     const localChanged = hashEvent(fieldsToEvent(l.fields)) !== (l.fields["base_hash"] ?? "");
-    const serverChanged = s.etag !== l.fields["etag"];
+    // Moved to another calendar on the server counts as a change; compare calendars, not raw
+    // href strings (same calendar may encode the href differently, e.g. "@" vs "%40").
+    const serverChanged =
+      s.etag !== l.fields["etag"] || scope.calendarOf(l.fields["href"] ?? "") !== scope.calendarOf(s.href ?? "");
 
     if (localChanged && serverChanged) {
       conflicts.push({ uid: l.uid, local: l, server: s });
@@ -130,8 +153,15 @@ export function planSync(
       // local deletion: use the server's current href/etag, not the possibly-stale tracked value
       deleteRemote.push({ uid: trackedUid, href: s.href ?? "", etag: s.etag ?? "" });
     } else if (l && !s) {
-      // server deletion: reconstruct the AgendaEvent from the local block so it can be flagged
-      markServerDeleted.push({ ...fieldsToEvent(l.fields), serverDeleted: true });
+      const cal = scope.calendarOf(tracked[trackedUid].href);
+      if (cal === undefined) continue; // calendar no longer checked: drop the entry, don't mark
+      if (scope.judgeDeletions && scope.fetched.has(cal)) {
+        // server deletion: reconstruct the AgendaEvent from the local block so it can be flagged
+        markServerDeleted.push({ ...fieldsToEvent(l.fields), serverDeleted: true });
+      } else {
+        // calendar not fetched (or another one failed): absence proves nothing, keep the entry
+        carryTracked[trackedUid] = tracked[trackedUid];
+      }
     }
     // else: both sides already gone (no action), or both present (handled by the branches above)
   }
@@ -140,5 +170,5 @@ export function planSync(
   const deletedRemoteUids = new Set(deleteRemote.map((d) => d.uid));
   const reconciledApplyServer = applyServer.filter((s) => !deletedRemoteUids.has(s.uid));
 
-  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted };
+  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted, carryTracked };
 }
