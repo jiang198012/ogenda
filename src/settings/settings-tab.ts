@@ -4,6 +4,9 @@ import { buildTimezoneOptions } from "./timezone-options";
 import { t, setLanguage, resolveLanguage } from "../i18n";
 import { getDefaultCategory, getPredefinedCategories, REMINDER_OPTIONS } from "../agenda-panel/event-form-fields";
 import { TimeSegment, TIME_SEGMENT_COLORS } from "../agenda-panel/time-segments";
+import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl } from "./calendars";
+import { normalizeCalendarUrl } from "../sync/calendar-scope";
+import type { SyncedCalendar } from "./settings";
 import type { DiscoveredCalendar } from "../connectors/caldav/parse-calendar-list";
 
 export function getObsidianLocale(): string {
@@ -223,26 +226,61 @@ export class OgendaSettingTab extends PluginSettingTab {
       const calSetting = new Setting(containerEl)
         .setName(t("settings.icloud.calUrl.name"))
         .setDesc(t("settings.icloud.calUrl.desc"));
-      let calUrlText: TextComponent | undefined;
       calSetting.addText((x) => {
-        calUrlText = x;
-        x.setValue(s.icloudCalUrl).onChange(async (v) => { s.icloudCalUrl = v.trim(); await this.plugin.saveSettings(); });
+        x.setValue(s.icloudCalUrl);
+        // Apply on blur/Enter only: a half-typed URL must not replace the default calendar.
+        x.inputEl.addEventListener("change", () => {
+          void (async () => {
+            setManualDefaultUrl(s, x.inputEl.value.trim());
+            await this.plugin.saveSettings();
+            this.display();
+          })();
+        });
       });
       calSetting.addExtraButton((b) =>
         b.setIcon("search").setTooltip(t("settings.icloud.calUrl.fetch")).onClick(() => void this.fetchCalendars()),
       );
-      if (this.discovered.length) {
-        new Setting(containerEl).setName(t("settings.icloud.calUrl.pick.name")).addDropdown((d) => {
-          d.addOption("", t("settings.icloud.calUrl.pick.placeholder"));
-          for (const c of this.discovered) d.addOption(c.url, calendarLabel(c, this.discovered));
-          d.setValue(this.discovered.some((c) => c.url === s.icloudCalUrl) ? s.icloudCalUrl : "");
-          d.onChange(async (v) => {
-            if (!v) return;
-            s.icloudCalUrl = v;
-            calUrlText?.setValue(v); // update the field in place; a full re-render would drop focus
-            await this.plugin.saveSettings();
+
+      // Discovered calendars first (they carry the fresh name), then saved ones not found this time.
+      const rows: SyncedCalendar[] = this.discovered.map((c) => ({ url: c.url, name: c.name }));
+      for (const saved of s.icloudCalendars) {
+        const key = normalizeCalendarUrl(saved.url);
+        const i = rows.findIndex((r) => normalizeCalendarUrl(r.url) === key);
+        if (i < 0) rows.push({ url: saved.url, name: saved.name });
+        else if (rows[i].name === "") rows[i].name = saved.name;
+      }
+      if (rows.length) {
+        new Setting(containerEl).setDesc(t("settings.icloud.calendars.desc"));
+        const labelled = rows.map((r) => ({
+          url: r.url,
+          name: r.name || (r.url.replace(/\/$/, "").split("/").pop() ?? r.url),
+        }));
+        for (const row of labelled) {
+          const key = normalizeCalendarUrl(row.url);
+          const label = calendarLabel(row, labelled);
+          new Setting(containerEl).setName(label).addToggle((tg) => {
+            tg.setValue(s.icloudCalendars.some((c) => normalizeCalendarUrl(c.url) === key));
+            tg.onChange(async (checked) => {
+              setCalendarChecked(s, row, checked);
+              if (!checked) new Notice(t("settings.icloud.calendars.unchecked", { name: label }));
+              await this.plugin.saveSettings();
+              this.display();
+            });
           });
-        });
+        }
+      }
+      if (s.icloudCalendars.length) {
+        new Setting(containerEl)
+          .setName(t("settings.icloud.default.name"))
+          .setDesc(t("settings.icloud.default.desc"))
+          .addDropdown((d) => {
+            for (const c of s.icloudCalendars) d.addOption(c.url, calendarLabel(c, s.icloudCalendars));
+            d.setValue(s.icloudDefaultCalendarUrl);
+            d.onChange(async (v) => {
+              setDefaultCalendar(s, v);
+              await this.plugin.saveSettings();
+            });
+          });
       }
     } else if (s.syncProvider === "caldav") {
       new Setting(containerEl).setName(t("settings.caldav.url.name")).addText((x) =>

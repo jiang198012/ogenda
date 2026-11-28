@@ -102,7 +102,7 @@ The first sync creates one Markdown file per month, e.g. `Agenda/2026-07.md`. Yo
 | Sync | Provider | `CalDAV` / `iCloud` / `ICS` / off | Off |
 | | iCloud account | Apple ID email | — |
 | | iCloud app password | Show/hide toggle with guidance | — |
-| | iCloud calendar | One-click discovery; pick from a dropdown | — |
+| | iCloud calendar | One-click discovery; check from a list | — |
 | | CalDAV details | URL / user / password | — |
 | | ICS file | Read-only `.ics` file URL | — |
 | | Sync on startup | Sync once after Obsidian launches | Off |
@@ -115,7 +115,7 @@ The first sync creates one Markdown file per month, e.g. `Agenda/2026-07.md`. Yo
 
 ## iCloud calendar discovery
 
-After entering your Apple ID and app-specific password in settings, click the **search button** next to the calendar field to list your writable calendars and pick one from a dropdown — no need to copy the private calendar URL.
+After entering your Apple ID and app-specific password in settings, click the **search button** next to the calendar field to list your writable calendars and check the ones to sync (multi-select) and choose a default calendar — no need to copy the private calendar URL.
 
 ## What's New
 
