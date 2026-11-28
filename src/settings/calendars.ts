@@ -8,7 +8,7 @@ const indexOfUrl = (list: SyncedCalendar[], url: string) => list.findIndex((c) =
 
 /** Keep `icloudCalUrl` (read by the single-calendar sync path) mirroring the default calendar. */
 function mirror(s: CalendarSettings): void {
-  if (s.icloudCalendars.length > 0) s.icloudCalUrl = s.icloudDefaultCalendarUrl;
+  s.icloudCalUrl = s.icloudDefaultCalendarUrl;
 }
 
 /** Clean persisted calendar settings and migrate the legacy single `icloudCalUrl` into the list. */

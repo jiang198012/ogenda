@@ -66,4 +66,11 @@ describe("calendar settings", () => {
     expect(s.icloudCalendars).toEqual([{ url: B, name: "工作" }]);
     expect(s.icloudDefaultCalendarUrl).toBe(B);
   });
+  it("unchecking the last calendar clears icloudCalUrl so it is not migrated back on load", () => {
+    const s = empty();
+    setCalendarChecked(s, { url: A, name: "" }, true);
+    setCalendarChecked(s, { url: A, name: "" }, false);
+    expect(s.icloudCalUrl).toBe("");
+    expect(sanitizeSettings({ ...s }).icloudCalendars).toEqual([]);
+  });
 });
