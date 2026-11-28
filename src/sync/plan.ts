@@ -1,10 +1,22 @@
 import { AgendaEvent, hashEvent, parseReminderMinutes, unescapeMultiline } from "../core/event";
 import { LocalEvent } from "../store/monthly-store";
+import { MOVE_POLICY, MovePolicy, hasParticipants } from "./move-policy";
 
 export interface SyncConflict {
   uid: string;
   local: LocalEvent;
   server: AgendaEvent;
+}
+
+export interface PlannedMove {
+  /** fieldsToEvent(本地块),带 targetCalendar。 */
+  event: AgendaEvent;
+  /** 本轮服务器那份的 href(事件现在实际所在的位置)。 */
+  fromHref: string;
+  /** 本轮服务器那份的 etag。 */
+  etag: string;
+  /** scope.calendarOf(targetCalendar) 的返回值(勾选列表里的原始串)。 */
+  toCalendar: string;
 }
 
 export interface SyncPlan {
@@ -25,6 +37,9 @@ export interface SyncPlan {
    * (its calendar wasn't fetched, or another calendar failed), whether or not the local block still exists.
    */
   carryTracked: Record<string, { href: string; etag: string }>;
+  move: PlannedMove[];
+  /** 带参与者、target_calendar 指向另一个勾选日历,但 policy 不允许移动的事件。 */
+  blockedMoves: AgendaEvent[];
 }
 
 export interface PlanScope {
@@ -90,7 +105,8 @@ export function planSync(
   server: AgendaEvent[],
   local: LocalEvent[],
   tracked: Record<string, { href: string; etag: string }> = {},
-  scope: PlanScope = SINGLE_CALENDAR_SCOPE
+  scope: PlanScope = SINGLE_CALENDAR_SCOPE,
+  policy: MovePolicy = MOVE_POLICY
 ): SyncPlan {
   const serverByUid = new Map(server.map((s) => [s.uid, s]));
   const localUids = new Set(local.map((l) => l.uid));
@@ -104,6 +120,8 @@ export function planSync(
   const deleteRemote: { uid: string; href: string; etag: string }[] = [];
   const markServerDeleted: AgendaEvent[] = [];
   const carryTracked: Record<string, { href: string; etag: string }> = {};
+  const move: PlannedMove[] = [];
+  const blockedMoves: AgendaEvent[] = [];
 
   for (const l of local) {
     if (!l.hasHref) {
@@ -134,12 +152,31 @@ export function planSync(
     const serverChanged =
       s.etag !== l.fields["etag"] || scope.calendarOf(l.fields["href"] ?? "") !== scope.calendarOf(s.href ?? "");
 
+    // Cross-calendar move request: target_calendar names a checked calendar other than the one
+    // the server copy lives in now.
+    const target = l.fields["target_calendar"];
+    const toCal = target ? scope.calendarOf(target) : undefined;
+    const fromCal = scope.calendarOf(s.href ?? "");
+    const wantsMove = toCal !== undefined && toCal !== fromCal;
+
     if (localChanged && serverChanged) {
       conflicts.push({ uid: l.uid, local: l, server: s });
-    } else if (localChanged) {
-      pushUpdate.push(fieldsToEvent(l.fields));
-    } else if (serverChanged) {
-      applyServer.push(s);
+    } else {
+      if (localChanged) {
+        pushUpdate.push(fieldsToEvent(l.fields));
+      } else if (serverChanged) {
+        // Keep a pending move request alive across a plain server update (the server copy has
+        // no target_calendar, so applying it as-is would erase the request from the note).
+        applyServer.push(target && toCal !== fromCal ? { ...s, targetCalendar: target } : s);
+      }
+      if (wantsMove) {
+        const ev = fieldsToEvent(l.fields);
+        if (hasParticipants(ev) && !policy.attendeeMoveAllowed) {
+          blockedMoves.push(ev);
+        } else if (scope.fetched.has(toCal)) {
+          move.push({ event: ev, fromHref: s.href ?? "", etag: s.etag ?? "", toCalendar: toCal });
+        }
+      }
     }
   }
 
@@ -176,5 +213,5 @@ export function planSync(
   const deletedRemoteUids = new Set(deleteRemote.map((d) => d.uid));
   const reconciledApplyServer = applyServer.filter((s) => !deletedRemoteUids.has(s.uid));
 
-  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted, carryTracked };
+  return { pushUpdate, pushCreate, applyServer: reconciledApplyServer, adopt, conflicts, deleteRemote, markServerDeleted, carryTracked, move, blockedMoves };
 }

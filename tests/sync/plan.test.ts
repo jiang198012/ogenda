@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { AgendaEvent, eventToFields, hashEvent } from "../../src/core/event";
 import { LocalEvent } from "../../src/store/monthly-store";
 import { planSync, fieldsToEvent, PlanScope } from "../../src/sync/plan";
+import { calendarOf } from "../../src/sync/calendar-scope";
 
 const serverEvent = (o: Partial<AgendaEvent> = {}): AgendaEvent => ({
   uid: "a@x",
@@ -310,5 +311,59 @@ describe("planSync with a multi-calendar scope", () => {
     const moved = serverEvent({ href: `${WORK}a.ics`, etag: '"e9"' });
     const plan = planSync([moved], [], tracked, scope([HOME, WORK], false));
     expect(plan.deleteRemote).toEqual([{ uid: "a@x", href: `${WORK}a.ics`, etag: '"e9"' }]);
+  });
+});
+
+describe("planSync cross-calendar moves", () => {
+  const HOME = "https://h/home/";
+  const WORK = "https://h/work/";
+  const HEALTH = "https://h/health/";
+  const urls = [HOME, WORK, HEALTH];
+  const scope = (fetched = urls): PlanScope => ({ calendarOf: (h) => calendarOf(h, urls), fetched: new Set(fetched), judgeDeletions: true });
+  const allow = { attendeeMoveAllowed: true };
+  const deny = { attendeeMoveAllowed: false };
+  const s = serverEvent({ href: `${WORK}a.ics` });
+
+  it("plans a move when target_calendar names another checked calendar", () => {
+    const plan = planSync([s], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), deny);
+    expect(plan.move).toEqual([expect.objectContaining({ fromHref: `${WORK}a.ics`, etag: '"e1"', toCalendar: HEALTH })]);
+    expect(plan.move[0].event.targetCalendar).toBe(HEALTH);
+    expect([plan.pushUpdate, plan.applyServer, plan.blockedMoves]).toEqual([[], [], []]);
+  });
+  it("does not move when target_calendar is the event's own calendar, unchecked, or junk", () => {
+    for (const t of [WORK, "https://h/old/", "junk"]) {
+      expect(planSync([s], [mkLocal({ ...s, targetCalendar: t })], {}, scope(), allow).move).toEqual([]);
+    }
+  });
+  it("waits until the target calendar is fetched", () => {
+    expect(planSync([s], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope([HOME, WORK]), allow).move).toEqual([]);
+  });
+  it("cancels the move on a conflict", () => {
+    const l = mkLocal({ ...s, targetCalendar: HEALTH });
+    l.fields.title = "本地改的";
+    const plan = planSync([{ ...s, etag: '"e2"' }], [l], {}, scope(), allow);
+    expect(plan.conflicts).toHaveLength(1);
+    expect(plan.move).toEqual([]);
+  });
+  it("keeps target_calendar on a plain server update and still moves", () => {
+    const plan = planSync([{ ...s, etag: '"e2"' }], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), allow);
+    expect(plan.applyServer[0].targetCalendar).toBe(HEALTH);
+    expect(plan.move[0].etag).toBe('"e2"');
+  });
+  it("drops target_calendar once the server copy is already in the target", () => {
+    const plan = planSync([{ ...s, href: `${HEALTH}a.ics` }], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), allow);
+    expect(plan.applyServer[0].targetCalendar).toBeUndefined();
+    expect(plan.move).toEqual([]);
+  });
+  it("moves from where the server copy is now", () => {
+    const plan = planSync([{ ...s, href: `${HOME}a.ics` }], [mkLocal({ ...s, targetCalendar: HEALTH })], {}, scope(), allow);
+    expect(plan.move[0].fromHref).toBe(`${HOME}a.ics`);
+  });
+  it("blocks moving an event with participants unless the policy allows it", () => {
+    const l = mkLocal({ ...s, attendees: ["a@x"], targetCalendar: HEALTH });
+    const sv = { ...s, attendees: ["a@x"] };
+    expect(planSync([sv], [l], {}, scope(), deny).blockedMoves.map((e) => e.uid)).toEqual(["a@x"]);
+    expect(planSync([sv], [l], {}, scope(), deny).move).toEqual([]);
+    expect(planSync([sv], [l], {}, scope(), allow).move).toHaveLength(1);
   });
 });
