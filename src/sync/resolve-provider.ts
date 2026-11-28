@@ -28,7 +28,8 @@ export function resolveSyncProvider(s: SyncSettings): SyncResolution {
           provider: "icloud",
           user: s.icloudUser,
           pass: s.icloudAppPassword,
-          calendars: s.icloudCalendars,
+          // 快照:同步进行中用户在设置页勾选/取消,不能改到本轮正在遍历的列表。
+          calendars: s.icloudCalendars.map((c) => ({ ...c })),
           defaultUrl: s.icloudDefaultCalendarUrl,
         };
       }

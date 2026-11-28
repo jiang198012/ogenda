@@ -48,4 +48,11 @@ describe("resolveSyncProvider", () => {
   it("ics missing url -> incomplete", () => {
     expect(resolveSyncProvider({ ...base, syncProvider: "ics" })).toEqual({ provider: "incomplete", which: "ics" });
   });
+  it("icloud calendars are a snapshot, unaffected by settings edits during a sync", () => {
+    const icloudCalendars = [{ url: "https://c", name: "家" }];
+    const r = resolveSyncProvider({ ...base, syncProvider: "icloud", icloudUser: "u", icloudAppPassword: "p", icloudCalendars, icloudDefaultCalendarUrl: "https://c" });
+    icloudCalendars.push({ url: "https://d", name: "工作" });
+    icloudCalendars[0].name = "改名";
+    expect(r).toMatchObject({ calendars: [{ url: "https://c", name: "家" }] });
+  });
 });

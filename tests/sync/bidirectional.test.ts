@@ -548,6 +548,27 @@ describe("syncBidirectional across calendars", () => {
     expect(calls[0].ics).toContain("改过的工作");
   });
 
+  it("pushes a local edit when the server returns the same calendar's href with different encoding", async () => {
+    // Ogenda 新建时写的是 encodeURIComponent 后的 href(%40),服务器 REPORT 可能回 @。
+    // 同一日历内只是编码不同,不能算"换了日历",否则本地改动会在冲突处理中被服务器版本覆盖。
+    const fs = new InMemoryFileStore();
+    const store = new MonthlyStore(fs, "Agenda");
+    const mine = mkSynced({ uid: "a@x", title: "原标题", href: `${HOME.url}a%40x.ics` });
+    await syncBidirectional(multiSource({ [HOME.url]: [mine] }), TWO, store, () => {}, fast);
+    await fs.write(p, (await fs.read(p))!.replace(/原标题/g, "本地改的"));
+
+    const theirs = { ...mine, href: `${HOME.url}a@x.ics` };
+    const calls: PutCall[] = [];
+    const msgs: string[] = [];
+    const summary = await syncBidirectional(multiSource({ [HOME.url]: [theirs] }, calls), TWO, store, (m) => msgs.push(m), fast);
+
+    expect(summary.conflicts).toBe(0);
+    expect(summary.pushed).toBe(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].ics).toContain("本地改的");
+    expect((await fs.read(p))!).toContain("本地改的");
+  });
+
   it("defers creates while a calendar fails, then creates exactly once", async () => {
     const fs = new InMemoryFileStore();
     const store = new MonthlyStore(fs, "Agenda");

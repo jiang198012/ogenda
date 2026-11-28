@@ -20,7 +20,7 @@ import { setLanguage, resolveLanguage, t } from "./i18n";
 import { getDefaultCategory } from "./agenda-panel/event-form-fields";
 import { startOfDay, startOfWeek, addDays } from "./agenda-panel/date-grid";
 import { buildAgendaText, AgendaText, AgendaTextStyle } from "./agenda-panel/agenda-text";
-import { withRetry } from "./sync/retry";
+import { sharedRetry } from "./sync/retry";
 
 const XML_CT = "application/xml; charset=utf-8";
 
@@ -247,11 +247,13 @@ export default class OgendaPlugin extends Plugin {
     }
     // icloud | caldav → bidirectional
     const writer = new CalDavWriter({ user: r.user, pass: r.pass });
-    const onRetry = (attempt: number, delay: number) =>
-      new Notice(t("notice.syncRetry", { attempt, seconds: Math.ceil(delay / 1000) }), 10000);
+    const retry = sharedRetry({
+      onRetry: (attempt, delay) =>
+        new Notice(t("notice.syncRetry", { attempt, seconds: Math.ceil(delay / 1000) }), 10000),
+    });
     const source: CalDavSource = {
       fetch: (calendarUrl) =>
-        withRetry(() => new CalDavConnector({ user: r.user, pass: r.pass, calendarUrl, label: r.provider }).fetch(), { onRetry }),
+        retry(() => new CalDavConnector({ user: r.user, pass: r.pass, calendarUrl, label: r.provider }).fetch()),
       putEvent: (url, ics, ifMatch) => writer.putEvent(url, ics, ifMatch),
       deleteEvent: (url, ifMatch) => writer.deleteEvent(url, ifMatch),
     };

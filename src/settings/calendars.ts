@@ -52,6 +52,22 @@ export function setCalendarChecked(s: CalendarSettings, cal: SyncedCalendar, che
   mirror(s);
 }
 
+/**
+ * Copy display names from a discovery run onto saved calendars (migrated or hand-typed
+ * entries are saved with an empty name). Returns true when any name changed.
+ */
+export function refreshCalendarNames(s: CalendarSettings, discovered: SyncedCalendar[]): boolean {
+  let changed = false;
+  for (const saved of s.icloudCalendars) {
+    const found = discovered.find((d) => same(d.url, saved.url));
+    if (found && found.name !== "" && found.name !== saved.name) {
+      saved.name = found.name;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /** Set the default calendar; urls not in the checked list are ignored. */
 export function setDefaultCalendar(s: CalendarSettings, url: string): void {
   const i = indexOfUrl(s.icloudCalendars, url);

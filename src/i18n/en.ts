@@ -230,7 +230,7 @@ export const en: Record<string, string> = {
   "sync.complete": "Two-way sync complete: pulled {applied}, adopted {adopted}, pushed {pushed}, created {created}, conflicts {conflicts}, deleted {deleted}, server-deleted {serverDeleted} ({months})",
   "sync.noChange": "No changes",
   "sync.calendarMissing": "Calendar \"{name}\" no longer exists on the server (HTTP {status}). Uncheck it in settings.",
-  "sync.calendarFailed": "Calendar \"{name}\" failed to sync this round: {msg}",
+  "sync.calendarFailed": "Calendar \"{name}\" failed to sync this round: {msg}. If it keeps failing, uncheck it in settings.",
   "sync.createsDeferred": "A calendar failed to sync; {count} new event(s) will be uploaded next time",
   "sync.duplicateUid": "These events appear in more than one calendar; only one copy is synced: {titles}",
   "sync.connectorFailed": "Sync failed ({id}): {msg}",

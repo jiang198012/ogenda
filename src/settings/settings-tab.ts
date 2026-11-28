@@ -4,7 +4,7 @@ import { buildTimezoneOptions } from "./timezone-options";
 import { t, setLanguage, resolveLanguage } from "../i18n";
 import { getDefaultCategory, getPredefinedCategories, REMINDER_OPTIONS } from "../agenda-panel/event-form-fields";
 import { TimeSegment, TIME_SEGMENT_COLORS } from "../agenda-panel/time-segments";
-import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl } from "./calendars";
+import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, refreshCalendarNames } from "./calendars";
 import { normalizeCalendarUrl } from "../sync/calendar-scope";
 import type { SyncedCalendar } from "./settings";
 import type { DiscoveredCalendar } from "../connectors/caldav/parse-calendar-list";
@@ -134,6 +134,7 @@ export class OgendaSettingTab extends PluginSettingTab {
     new Notice(t("notice.discoveryFetching"));
     try {
       this.discovered = await this.plugin.caldavListCalendars();
+      if (refreshCalendarNames(this.plugin.settings, this.discovered)) await this.plugin.saveSettings();
       new Notice(
         this.discovered.length
           ? t("notice.discoveryDone", { count: this.discovered.length })

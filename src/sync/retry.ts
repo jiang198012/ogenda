@@ -32,3 +32,20 @@ export async function withRetry<T>(operation: () => Promise<T>, options: RetryOp
     }
   }
 }
+
+/**
+ * 多个日历共用的重试:某个日历的网络错误重试用尽后,本轮其余日历只试一次不再重试——
+ * 网络多半整体不通,逐个日历再等一轮只会让提示和等待时间按日历数成倍增加。
+ */
+export function sharedRetry(options: RetryOptions = {}): <T>(operation: () => Promise<T>) => Promise<T> {
+  const shouldRetry = options.shouldRetry ?? isRetryableNetworkError;
+  let networkExhausted = false;
+  return async <T>(operation: () => Promise<T>): Promise<T> => {
+    try {
+      return await withRetry(operation, networkExhausted ? { ...options, delays: [] } : options);
+    } catch (error) {
+      if (shouldRetry(error)) networkExhausted = true;
+      throw error;
+    }
+  };
+}

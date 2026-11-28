@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { sanitizeSettings } from "../../src/settings/settings";
-import { sanitizeCalendarSettings, setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, CalendarSettings } from "../../src/settings/calendars";
+import { sanitizeCalendarSettings, setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, refreshCalendarNames, CalendarSettings } from "../../src/settings/calendars";
 
 const A = "https://h/1/calendars/home/";
 const B = "https://h/1/calendars/work/";
@@ -72,5 +72,20 @@ describe("calendar settings", () => {
     setCalendarChecked(s, { url: A, name: "" }, false);
     expect(s.icloudCalUrl).toBe("");
     expect(sanitizeSettings({ ...s }).icloudCalendars).toEqual([]);
+  });
+});
+
+describe("refreshCalendarNames", () => {
+  it("fills in names of saved calendars from discovery and reports the change", () => {
+    const s = sanitizeSettings({ icloudCalUrl: A });
+    expect(refreshCalendarNames(s, [{ url: "https://H/1/calendars/home", name: "工作" }, { url: B, name: "家" }])).toBe(true);
+    expect(s.icloudCalendars).toEqual([{ url: A, name: "工作" }]);
+  });
+  it("keeps saved names when discovery has no name and reports no change when nothing differs", () => {
+    const s = empty();
+    setCalendarChecked(s, { url: A, name: "工作" }, true);
+    expect(refreshCalendarNames(s, [{ url: A, name: "" }])).toBe(false);
+    expect(refreshCalendarNames(s, [{ url: A, name: "工作" }])).toBe(false);
+    expect(s.icloudCalendars).toEqual([{ url: A, name: "工作" }]);
   });
 });
