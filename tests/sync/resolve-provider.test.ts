@@ -31,7 +31,7 @@ describe("resolveSyncProvider", () => {
   it("caldav complete -> creds", () => {
     expect(
       resolveSyncProvider({ ...base, syncProvider: "caldav", caldavUrl: "https://c", caldavUser: "u", caldavPass: "p" }),
-    ).toEqual({ provider: "caldav", user: "u", pass: "p", calendars: [{ url: "https://c", name: "" }], defaultUrl: "https://c" });
+    ).toEqual({ provider: "caldav", user: "u", pass: "p", calendars: [{ url: "https://c", name: "", category: "" }], defaultUrl: "https://c" });
   });
   it("caldav missing pass -> incomplete", () => {
     expect(resolveSyncProvider({ ...base, syncProvider: "caldav", caldavUrl: "https://c", caldavUser: "u" })).toEqual({

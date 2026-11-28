@@ -36,7 +36,7 @@ export function resolveSyncProvider(s: SyncSettings): SyncResolution {
       return { provider: "incomplete", which: "icloud" };
     case "caldav":
       if (s.caldavUrl && s.caldavUser && s.caldavPass) {
-        return { provider: "caldav", user: s.caldavUser, pass: s.caldavPass, calendars: [{ url: s.caldavUrl, name: "" }], defaultUrl: s.caldavUrl };
+        return { provider: "caldav", user: s.caldavUser, pass: s.caldavPass, calendars: [{ url: s.caldavUrl, name: "", category: "" }], defaultUrl: s.caldavUrl };
       }
       return { provider: "incomplete", which: "caldav" };
     case "ics":

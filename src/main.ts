@@ -339,7 +339,7 @@ export default class OgendaPlugin extends Plugin {
       ...c,
       depth: "1",
       contentType: XML_CT,
-      body: `<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:displayname/><d:resourcetype/><c:supported-calendar-component-set/></d:prop></d:propfind>`,
+      body: `<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/"><d:prop><d:displayname/><d:resourcetype/><c:supported-calendar-component-set/><a:calendar-color/></d:prop></d:propfind>`,
     });
     if (r3.status < 200 || r3.status >= 300) {
       console.log("[ogenda] calendars", r3.status, "\n" + r3.text);

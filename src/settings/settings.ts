@@ -5,6 +5,12 @@ import { TimeSegment, sanitizeSegment, defaultTimeSegments } from "../agenda-pan
 export interface SyncedCalendar {
   url: string;
   name: string;
+  /** 对应分类,trim 后保存;"" = 不对应。1.4.0 存下的条目没有这个字段,读入时补 ""。 */
+  category: string;
+  /** 服务器颜色快照(#rrggbb 小写),获取日历时刷新。 */
+  color?: string;
+  /** 用户在设置页取色器选的颜色(#rrggbb 小写),优先于 color,不会被服务器值替换。 */
+  colorOverride?: string;
 }
 
 export interface OgendaSettings {

@@ -46,7 +46,7 @@ export interface SyncTarget {
 
 /** One calendar that is also the create target — the pre-multi-calendar behavior. */
 export function singleCalendarTarget(url: string): SyncTarget {
-  return { calendars: [{ url, name: "" }], defaultUrl: url };
+  return { calendars: [{ url, name: "", category: "" }], defaultUrl: url };
 }
 
 export interface SyncOptions {

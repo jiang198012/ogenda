@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { parseCalendarList } from "../../../src/connectors/caldav/parse-calendar-list";
+import { parseCalendarList, normalizeCalendarColor } from "../../../src/connectors/caldav/parse-calendar-list";
 
 const HOME = "https://p42-caldav.icloud.com/10174618832/calendars/";
 
@@ -118,5 +118,20 @@ describe("parseCalendarList", () => {
   it("returns empty for a response with no calendar collections", () => {
     const xml = `<multistatus xmlns="DAV:"><response><href>/x/calendars/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response></multistatus>`;
     expect(parseCalendarList(xml, HOME)).toEqual([]);
+  });
+});
+
+it("reads Apple calendar-color and drops the alpha byte", () => {
+  const xml = `<multistatus xmlns="DAV:"><response><href>/home/</href><propstat><prop><displayname>家</displayname><resourcetype><collection/><calendar xmlns="urn:ietf:params:xml:ns:caldav"/></resourcetype><calendar-color xmlns="http://apple.com/ns/ical/">#1BADF8FF</calendar-color></prop></propstat></response></multistatus>`;
+  expect(parseCalendarList(xml, "https://h/")).toEqual([{ name: "家", url: "https://h/home/", color: "#1badf8" }]);
+});
+
+describe("normalizeCalendarColor", () => {
+  it("accepts #RRGGBB and #RRGGBBAA in any case", () => {
+    expect(normalizeCalendarColor("#1BADF8FF")).toBe("#1badf8");
+    expect(normalizeCalendarColor(" #1badf8 ")).toBe("#1badf8");
+  });
+  it("rejects anything else", () => {
+    for (const raw of ["", "1BADF8", "#1BAD", "red"]) expect(normalizeCalendarColor(raw)).toBeUndefined();
   });
 });

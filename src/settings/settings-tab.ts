@@ -4,9 +4,8 @@ import { buildTimezoneOptions } from "./timezone-options";
 import { t, setLanguage, resolveLanguage } from "../i18n";
 import { getDefaultCategory, getPredefinedCategories, REMINDER_OPTIONS } from "../agenda-panel/event-form-fields";
 import { TimeSegment, TIME_SEGMENT_COLORS } from "../agenda-panel/time-segments";
-import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, refreshCalendarNames } from "./calendars";
+import { setCalendarChecked, setDefaultCalendar, setManualDefaultUrl, refreshFromDiscovery } from "./calendars";
 import { normalizeCalendarUrl } from "../sync/calendar-scope";
-import type { SyncedCalendar } from "./settings";
 import type { DiscoveredCalendar } from "../connectors/caldav/parse-calendar-list";
 
 export function getObsidianLocale(): string {
@@ -21,7 +20,7 @@ function calendarLabel(cal: DiscoveredCalendar, all: DiscoveredCalendar[]): stri
 }
 
 /** Saved calendars may have an empty name (legacy/manual URL); label them by the URL's last segment. */
-function withNameFallback(cals: SyncedCalendar[]): SyncedCalendar[] {
+function withNameFallback(cals: { url: string; name: string }[]): { url: string; name: string }[] {
   return cals.map((r) => ({
     url: r.url,
     name: r.name || (r.url.replace(/\/$/, "").split("/").pop() ?? r.url),
@@ -134,7 +133,7 @@ export class OgendaSettingTab extends PluginSettingTab {
     new Notice(t("notice.discoveryFetching"));
     try {
       this.discovered = await this.plugin.caldavListCalendars();
-      if (refreshCalendarNames(this.plugin.settings, this.discovered)) await this.plugin.saveSettings();
+      if (refreshFromDiscovery(this.plugin.settings, this.discovered)) await this.plugin.saveSettings();
       new Notice(
         this.discovered.length
           ? t("notice.discoveryDone", { count: this.discovered.length })
@@ -251,7 +250,7 @@ export class OgendaSettingTab extends PluginSettingTab {
       );
 
       // Discovered calendars first (they carry the fresh name), then saved ones not found this time.
-      const rows: SyncedCalendar[] = this.discovered.map((c) => ({ url: c.url, name: c.name }));
+      const rows: { url: string; name: string }[] = this.discovered.map((c) => ({ url: c.url, name: c.name }));
       for (const saved of s.icloudCalendars) {
         const key = normalizeCalendarUrl(saved.url);
         const i = rows.findIndex((r) => normalizeCalendarUrl(r.url) === key);

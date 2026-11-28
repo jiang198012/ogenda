@@ -1,6 +1,13 @@
 export interface DiscoveredCalendar {
   name: string;
   url: string;
+  color?: string;
+}
+
+/** "#RRGGBB" or "#RRGGBBAA" (any case) -> "#rrggbb"; anything else -> undefined. */
+export function normalizeCalendarColor(raw: string): string | undefined {
+  const m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(raw.trim());
+  return m ? `#${m[1].toLowerCase()}` : undefined;
 }
 
 /**
@@ -18,12 +25,14 @@ export function parseCalendarList(xml: string, homeUrl: string): DiscoveredCalen
     const inner = all[i].getElementsByTagName("*");
     let href = "";
     let displayName = "";
+    let color: string | undefined;
     const types = new Set<string>();
     const comps = new Set<string>();
     for (let j = 0; j < inner.length; j++) {
       const el = inner[j];
       if (el.localName === "href" && !href) href = (el.textContent || "").trim();
       else if (el.localName === "displayname" && !displayName) displayName = (el.textContent || "").trim();
+      else if (el.localName === "calendar-color" && color === undefined) color = normalizeCalendarColor(el.textContent || "");
       else if (el.localName === "resourcetype") {
         const kinds = el.getElementsByTagName("*");
         for (let k = 0; k < kinds.length; k++) types.add(kinds[k].localName || "");
@@ -38,7 +47,7 @@ export function parseCalendarList(xml: string, homeUrl: string): DiscoveredCalen
     // No component set advertised means "all components" per RFC 4791.
     if (comps.size && !comps.has("VEVENT")) continue;
     const url = new URL(href, homeUrl).toString();
-    out.push({ name: displayName || lastSegment(url), url });
+    out.push(color ? { name: displayName || lastSegment(url), url, color } : { name: displayName || lastSegment(url), url });
   }
   return out;
 }
